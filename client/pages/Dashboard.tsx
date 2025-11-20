@@ -17,33 +17,20 @@ interface ActivityLogEntry {
 
 export default function Dashboard() {
   const [isRunning, setIsRunning] = useState(false);
-  const [iteration, setIteration] = useState(1);
-  const [processes, setProcesses] = useState<Process[]>([
-    { pid: "2048", name: "explorer.exe", path: "C:\\Windows\\explorer.exe" },
-    { pid: "1524", name: "dwm.exe", path: "C:\\Windows\\System32\\dwm.exe" },
-    {
-      pid: "3892",
-      name: "SearchIndexer.exe",
-      path: "C:\\Windows\\System32\\SearchIndexer.exe",
-    },
-  ]);
+  const [iteration, setIteration] = useState(0);
+  const [processes, setProcesses] = useState<Process[]>([]);
 
   const [stats, setStats] = useState({
-    iteration: 1,
-    processes: 3,
-    dumps: 5,
-    successful: 8,
+    iteration: 0,
+    processes: 0,
+    dumps: 0,
+    successful: 0,
     failed: 0,
-    legitimate: 10,
+    legitimate: 0,
     suspicious: 0,
   });
 
-  const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([
-    { timestamp: "14:23:45", message: "Scan initiated", type: "info" },
-    { timestamp: "14:23:46", message: "Memory dump successful", type: "success" },
-    { timestamp: "14:23:48", message: "3 processes identified", type: "info" },
-    { timestamp: "14:23:49", message: "Analysis complete", type: "success" },
-  ]);
+  const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([]);
 
   const handleStart = () => {
     setIsRunning(true);
