@@ -1,258 +1,237 @@
 import Layout from "@/components/Layout";
 import { useState } from "react";
-import {
-  ChevronDown,
-  TrendingUp,
-  Shield,
-  AlertTriangle,
-  Activity,
-} from "lucide-react";
+import { PlayCircle, StopCircle, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-interface StatCard {
-  label: string;
-  value: string;
-  percentage: string;
-  color: "success" | "info" | "warning" | "error";
-  icon: React.ReactNode;
+interface Process {
+  pid: string;
+  name: string;
+  path: string;
 }
 
-const statCards: StatCard[] = [
-  {
-    label: "Benign Programs (0.90%)",
-    value: "0.96%",
-    percentage: "0.96%",
-    color: "success",
-    icon: <Activity className="w-6 h-6" />,
-  },
-  {
-    label: "Preencrypted (5.12%)",
-    value: "83.3%",
-    percentage: "83.3%",
-    color: "info",
-    icon: <Shield className="w-6 h-6" />,
-  },
-  {
-    label: "Confidential (3.5%)",
-    value: "14.6%",
-    percentage: "14.6%",
-    color: "warning",
-    icon: <TrendingUp className="w-6 h-6" />,
-  },
-  {
-    label: "Pre-Stage (1.3%)",
-    value: "1.14%",
-    percentage: "1.14%",
-    color: "error",
-    icon: <AlertTriangle className="w-6 h-6" />,
-  },
-];
-
-const colorClasses = {
-  success: "bg-success/10 border-success/30 text-success",
-  info: "bg-info/10 border-info/30 text-info",
-  warning: "bg-warning/10 border-warning/30 text-warning",
-  error: "bg-error/10 border-error/30 text-error",
-};
-
-const progressBarColors = {
-  success: "bg-success",
-  info: "bg-info",
-  warning: "bg-warning",
-  error: "bg-error",
-};
+interface ActivityLogEntry {
+  timestamp: string;
+  message: string;
+  type: "info" | "warning" | "error" | "success";
+}
 
 export default function Dashboard() {
-  const [expandedAnalysis, setExpandedAnalysis] = useState(true);
+  const [isRunning, setIsRunning] = useState(false);
+  const [iteration, setIteration] = useState(1);
+  const [processes, setProcesses] = useState<Process[]>([
+    { pid: "2048", name: "explorer.exe", path: "C:\\Windows\\explorer.exe" },
+    { pid: "1524", name: "dwm.exe", path: "C:\\Windows\\System32\\dwm.exe" },
+    {
+      pid: "3892",
+      name: "SearchIndexer.exe",
+      path: "C:\\Windows\\System32\\SearchIndexer.exe",
+    },
+  ]);
+
+  const [stats, setStats] = useState({
+    iteration: 1,
+    processes: 3,
+    dumps: 5,
+    successful: 8,
+    failed: 0,
+    legitimate: 10,
+    suspicious: 0,
+  });
+
+  const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>([
+    { timestamp: "14:23:45", message: "Scan initiated", type: "info" },
+    { timestamp: "14:23:46", message: "Memory dump successful", type: "success" },
+    { timestamp: "14:23:48", message: "3 processes identified", type: "info" },
+    { timestamp: "14:23:49", message: "Analysis complete", type: "success" },
+  ]);
+
+  const handleStart = () => {
+    setIsRunning(true);
+    setIteration((prev) => prev + 1);
+    setActivityLog((prev) => [
+      { timestamp: new Date().toLocaleTimeString(), message: "Scan initiated", type: "info" },
+      ...prev,
+    ]);
+  };
+
+  const handleStop = () => {
+    setIsRunning(false);
+    setActivityLog((prev) => [
+      { timestamp: new Date().toLocaleTimeString(), message: "Scan stopped", type: "warning" },
+      ...prev,
+    ]);
+  };
+
+  const handleExportSummary = () => {
+    setActivityLog((prev) => [
+      { timestamp: new Date().toLocaleTimeString(), message: "Summary exported", type: "success" },
+      ...prev,
+    ]);
+  };
+
+  const getActivityLogColor = (type: string) => {
+    switch (type) {
+      case "success":
+        return "text-success";
+      case "error":
+        return "text-error";
+      case "warning":
+        return "text-warning";
+      case "info":
+      default:
+        return "text-info";
+    }
+  };
 
   return (
     <Layout>
-      <div className="space-y-8">
-        {/* Header */}
+      <div className="space-y-6">
+        {/* Header with Title */}
         <div>
-          <h1 className="text-4xl font-bold text-foreground mb-2">
-            Early Stage Detection of Fileless Malware
-          </h1>
-          <p className="text-muted-foreground">
-            Real-time monitoring and analysis of suspicious system behavior
-          </p>
+          <h1 className="text-3xl font-bold text-foreground">SPECTRA</h1>
         </div>
 
-        {/* Statistics Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {statCards.map((card, index) => (
-            <div
-              key={index}
-              className={cn(
-                "rounded-lg border p-6 transition-all hover:shadow-lg",
-                colorClasses[card.color]
-              )}
-            >
-              <div className="flex items-start justify-between mb-4">
-                <div>
-                  <p className="text-sm font-medium opacity-80 mb-2">
-                    {card.label}
-                  </p>
-                  <p className="text-3xl font-bold">{card.value}</p>
-                </div>
-                <div className="opacity-50">{card.icon}</div>
-              </div>
-              <div className="w-full bg-background rounded-full h-2">
-                <div
-                  className={cn(
-                    "h-2 rounded-full transition-all",
-                    progressBarColors[card.color]
-                  )}
-                  style={{
-                    width: `${parseFloat(card.percentage)}%`,
-                  }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* SPECTRA Analysis Section */}
-        <div className="space-y-6">
-          <div
-            className="flex items-center justify-between cursor-pointer group"
-            onClick={() => setExpandedAnalysis(!expandedAnalysis)}
+        {/* Control Buttons */}
+        <div className="flex gap-3 flex-wrap">
+          <button
+            onClick={handleStart}
+            disabled={isRunning}
+            className={cn(
+              "inline-flex items-center gap-2 px-6 py-2 rounded-lg font-medium transition-colors",
+              isRunning
+                ? "bg-muted text-muted-foreground cursor-not-allowed"
+                : "bg-success text-white hover:bg-success/90"
+            )}
           >
-            <h2 className="text-2xl font-bold text-foreground">SPECTRA</h2>
-            <div className={cn("transition-transform", expandedAnalysis && "rotate-180")}>
-              <ChevronDown className="w-6 h-6 text-muted-foreground group-hover:text-foreground" />
+            <PlayCircle className="w-4 h-4" />
+            Start
+          </button>
+          <button
+            onClick={handleStop}
+            disabled={!isRunning}
+            className={cn(
+              "inline-flex items-center gap-2 px-6 py-2 rounded-lg font-medium transition-colors",
+              !isRunning
+                ? "bg-muted text-muted-foreground cursor-not-allowed"
+                : "bg-error text-white hover:bg-error/90"
+            )}
+          >
+            <StopCircle className="w-4 h-4" />
+            Stop
+          </button>
+          <button
+            onClick={handleExportSummary}
+            className="inline-flex items-center gap-2 px-6 py-2 rounded-lg font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+          >
+            <Download className="w-4 h-4" />
+            Export Summary
+          </button>
+        </div>
+
+        {/* Statistics Bar */}
+        <div className="bg-sidebar text-sidebar-foreground border border-sidebar-border rounded-lg overflow-x-auto">
+          <div className="flex divide-x divide-sidebar-border min-w-max">
+            <div className="px-6 py-3 flex items-center gap-2">
+              <span className="text-sm">Iteration:</span>
+              <span className="font-semibold">{stats.iteration}</span>
+            </div>
+            <div className="px-6 py-3 flex items-center gap-2">
+              <span className="text-sm">Processes:</span>
+              <span className="font-semibold">{stats.processes}</span>
+            </div>
+            <div className="px-6 py-3 flex items-center gap-2">
+              <span className="text-sm">Dumps:</span>
+              <span className="font-semibold">{stats.dumps}</span>
+            </div>
+            <div className="px-6 py-3 flex items-center gap-2">
+              <span className="text-sm">Successful:</span>
+              <span className="font-semibold text-success">{stats.successful}</span>
+            </div>
+            <div className="px-6 py-3 flex items-center gap-2">
+              <span className="text-sm">Failed:</span>
+              <span className="font-semibold text-error">{stats.failed}</span>
+            </div>
+            <div className="px-6 py-3 flex items-center gap-2">
+              <span className="text-sm">Legitimate:</span>
+              <span className="font-semibold">{stats.legitimate}</span>
+            </div>
+            <div className="px-6 py-3 flex items-center gap-2">
+              <span className="text-sm">Suspicious:</span>
+              <span className="font-semibold text-warning">{stats.suspicious}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Main Content Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Processes Section */}
+          <div className="lg:col-span-2">
+            <div className="bg-card border border-border rounded-lg overflow-hidden">
+              <div className="bg-muted px-6 py-4 border-b border-border">
+                <h2 className="font-semibold text-foreground">
+                  Processes (collected)
+                </h2>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/50">
+                      <th className="px-6 py-3 text-left font-semibold text-foreground">
+                        PID
+                      </th>
+                      <th className="px-6 py-3 text-left font-semibold text-foreground">
+                        Name
+                      </th>
+                      <th className="px-6 py-3 text-left font-semibold text-foreground">
+                        Path
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {processes.map((process, index) => (
+                      <tr
+                        key={index}
+                        className="border-b border-border hover:bg-muted/30 transition-colors"
+                      >
+                        <td className="px-6 py-3 font-mono text-foreground">
+                          {process.pid}
+                        </td>
+                        <td className="px-6 py-3 text-foreground font-medium">
+                          {process.name}
+                        </td>
+                        <td className="px-6 py-3 text-muted-foreground">
+                          {process.path}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
 
-          {expandedAnalysis && (
-            <div className="space-y-6">
-              {/* Analysis Dropdown Section */}
-              <div className="bg-card border border-border rounded-lg p-6">
-                <details className="w-full">
-                  <summary className="flex items-center justify-between cursor-pointer py-3 px-4 hover:bg-muted rounded-lg transition-colors">
-                    <span className="font-semibold text-foreground">
-                      Advanced Analysis System
-                    </span>
-                    <ChevronDown className="w-5 h-5 text-muted-foreground" />
-                  </summary>
-                  <div className="mt-4 pt-4 border-t border-border space-y-4">
-                    <div className="space-y-2">
-                      <p className="text-sm font-medium text-foreground">
-                        System State
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        Currently monitoring 47 active processes with real-time
-                        behavioral analysis enabled
-                      </p>
+          {/* Activity Log Section */}
+          <div className="bg-card border border-border rounded-lg overflow-hidden flex flex-col">
+            <div className="bg-muted px-6 py-4 border-b border-border">
+              <h2 className="font-semibold text-foreground">Activity Log</h2>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              <div className="divide-y divide-border">
+                {activityLog.map((entry, index) => (
+                  <div key={index} className="px-6 py-3 hover:bg-muted/30 transition-colors">
+                    <div className="flex gap-2 text-xs mb-1">
+                      <span className="font-mono text-muted-foreground">
+                        {entry.timestamp}
+                      </span>
                     </div>
-                    <div className="space-y-2">
-                      <p className="text-sm font-medium text-foreground">
-                        Detection Engine
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        Machine learning model: v3.2.1 | Signature database:
-                        Updated 2 hours ago
-                      </p>
-                    </div>
+                    <p className={cn("text-sm", getActivityLogColor(entry.type))}>
+                      {entry.message}
+                    </p>
                   </div>
-                </details>
-              </div>
-
-              {/* Analysis Details Section */}
-              <div className="bg-card border border-border rounded-lg p-6">
-                <h3 className="text-lg font-semibold text-foreground mb-6">
-                  Analysis Details
-                </h3>
-
-                <div className="space-y-4">
-                  {[
-                    {
-                      title: "Memory Injection Detection",
-                      status: "Active",
-                      statusColor: "text-success",
-                      description: "Analyzing kernel memory for unauthorized injections",
-                      progress: 92,
-                    },
-                    {
-                      title: "Behavioral Pattern Matching",
-                      status: "Processing",
-                      statusColor: "text-info",
-                      description: "Comparing process behavior against known malware patterns",
-                      progress: 67,
-                    },
-                    {
-                      title: "Registry Anomaly Detection",
-                      status: "Active",
-                      statusColor: "text-success",
-                      description: "Monitoring system registry for suspicious modifications",
-                      progress: 100,
-                    },
-                    {
-                      title: "API Call Chain Analysis",
-                      status: "Pending",
-                      statusColor: "text-warning",
-                      description: "Waiting for additional system data before analysis",
-                      progress: 0,
-                    },
-                  ].map((item, index) => (
-                    <div
-                      key={index}
-                      className="pb-4 border-b border-border last:border-0"
-                    >
-                      <div className="flex items-start justify-between mb-3">
-                        <div className="flex-1">
-                          <h4 className="font-medium text-foreground">
-                            {item.title}
-                          </h4>
-                          <p className="text-sm text-muted-foreground mt-1">
-                            {item.description}
-                          </p>
-                        </div>
-                        <span
-                          className={cn(
-                            "text-xs font-semibold px-3 py-1 rounded-full",
-                            item.statusColor
-                          )}
-                        >
-                          {item.status}
-                        </span>
-                      </div>
-                      {item.progress > 0 && (
-                        <div className="w-full bg-muted rounded-full h-1.5">
-                          <div
-                            className="h-1.5 bg-gradient-to-r from-info to-success rounded-full transition-all"
-                            style={{ width: `${item.progress}%` }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Quick Stats */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-muted/30 border border-border rounded-lg p-4">
-                  <p className="text-sm text-muted-foreground mb-1">
-                    Last Scan
-                  </p>
-                  <p className="text-lg font-semibold text-foreground">
-                    2 minutes ago
-                  </p>
-                </div>
-                <div className="bg-muted/30 border border-border rounded-lg p-4">
-                  <p className="text-sm text-muted-foreground mb-1">
-                    Threats Detected
-                  </p>
-                  <p className="text-lg font-semibold text-success">3</p>
-                </div>
-                <div className="bg-muted/30 border border-border rounded-lg p-4">
-                  <p className="text-sm text-muted-foreground mb-1">Status</p>
-                  <p className="text-lg font-semibold text-info">Protected</p>
-                </div>
+                ))}
               </div>
             </div>
-          )}
+          </div>
         </div>
       </div>
     </Layout>
