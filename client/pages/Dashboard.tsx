@@ -36,7 +36,11 @@ export default function Dashboard() {
     setIsRunning(true);
     setIteration((prev) => prev + 1);
     setActivityLog((prev) => [
-      { timestamp: new Date().toLocaleTimeString(), message: "Scan initiated", type: "info" },
+      {
+        timestamp: new Date().toLocaleTimeString(),
+        message: "Scan initiated",
+        type: "info",
+      },
       ...prev,
     ]);
   };
@@ -44,14 +48,22 @@ export default function Dashboard() {
   const handleStop = () => {
     setIsRunning(false);
     setActivityLog((prev) => [
-      { timestamp: new Date().toLocaleTimeString(), message: "Scan stopped", type: "warning" },
+      {
+        timestamp: new Date().toLocaleTimeString(),
+        message: "Scan stopped",
+        type: "warning",
+      },
       ...prev,
     ]);
   };
 
   const handleExportSummary = () => {
     setActivityLog((prev) => [
-      { timestamp: new Date().toLocaleTimeString(), message: "Summary exported", type: "success" },
+      {
+        timestamp: new Date().toLocaleTimeString(),
+        message: "Summary exported",
+        type: "success",
+      },
       ...prev,
     ]);
   };
@@ -87,7 +99,7 @@ export default function Dashboard() {
               "inline-flex items-center gap-2 px-6 py-2 rounded-lg font-medium transition-colors",
               isRunning
                 ? "bg-muted text-muted-foreground cursor-not-allowed"
-                : "bg-success text-white hover:bg-success/90"
+                : "bg-success text-white hover:bg-success/90",
             )}
           >
             <PlayCircle className="w-4 h-4" />
@@ -100,7 +112,7 @@ export default function Dashboard() {
               "inline-flex items-center gap-2 px-6 py-2 rounded-lg font-medium transition-colors",
               !isRunning
                 ? "bg-muted text-muted-foreground cursor-not-allowed"
-                : "bg-error text-white hover:bg-error/90"
+                : "bg-error text-white hover:bg-error/90",
             )}
           >
             <StopCircle className="w-4 h-4" />
@@ -132,7 +144,9 @@ export default function Dashboard() {
             </div>
             <div className="px-6 py-3 flex items-center gap-2">
               <span className="text-sm">Successful:</span>
-              <span className="font-semibold text-success">{stats.successful}</span>
+              <span className="font-semibold text-success">
+                {stats.successful}
+              </span>
             </div>
             <div className="px-6 py-3 flex items-center gap-2">
               <span className="text-sm">Failed:</span>
@@ -144,7 +158,9 @@ export default function Dashboard() {
             </div>
             <div className="px-6 py-3 flex items-center gap-2">
               <span className="text-sm">Suspicious:</span>
-              <span className="font-semibold text-warning">{stats.suspicious}</span>
+              <span className="font-semibold text-warning">
+                {stats.suspicious}
+              </span>
             </div>
           </div>
         </div>
@@ -205,13 +221,18 @@ export default function Dashboard() {
             <div className="flex-1 overflow-y-auto">
               <div className="divide-y divide-border">
                 {activityLog.map((entry, index) => (
-                  <div key={index} className="px-6 py-3 hover:bg-muted/30 transition-colors">
+                  <div
+                    key={index}
+                    className="px-6 py-3 hover:bg-muted/30 transition-colors"
+                  >
                     <div className="flex gap-2 text-xs mb-1">
                       <span className="font-mono text-muted-foreground">
                         {entry.timestamp}
                       </span>
                     </div>
-                    <p className={cn("text-sm", getActivityLogColor(entry.type))}>
+                    <p
+                      className={cn("text-sm", getActivityLogColor(entry.type))}
+                    >
                       {entry.message}
                     </p>
                   </div>
