@@ -4370,24 +4370,16 @@ def api_on_demand_dump():
     """Dump a specific process memory on demand.
 
     Body: { "pid": <int> }
-    Captures process memory via ProcDump and returns dump details.
+    Works whether or not a scan is currently active.
     """
     global scan_session
-    if not SPECTRA_ENGINE_AVAILABLE:
-        return jsonify({"error": "engine unavailable"}), 503
-
-    with scan_session_lock:
-        session = scan_session
-
-    if not session or not session.is_active():
-        return jsonify({"error": "scan not active"}), 400
 
     payload = request.get_json(silent=True) or {}
     pid = int(payload.get("pid") or 0)
     if not pid:
         return jsonify({"error": "pid is required"}), 400
 
-    # Get process record
+    # Get process record from state, falling back to live psutil lookup
     with state_lock:
         record_dict = next(
             (dict(p) for p in scan_state["current_processes"] if int(p.get("pid") or 0) == pid),
@@ -4408,31 +4400,85 @@ def api_on_demand_dump():
         except Exception:
             return jsonify({"error": f"process {pid} not found"}), 404
 
-    # Convert to ProcessRecord and submit to dump pool
-    from server.spectra_engine import ProcessRecord
+    name = record_dict.get("name", "")
+
+    # Prefer the live engine dump pool when scan is active (non-blocking)
+    if SPECTRA_ENGINE_AVAILABLE:
+        with scan_session_lock:
+            session = scan_session
+        if session and session.is_active():
+            try:
+                from server.spectra_engine import ProcessRecord
+                proc_record = ProcessRecord(
+                    pid=pid,
+                    name=name,
+                    path=record_dict.get("path", ""),
+                    cmdline=record_dict.get("commandLine", ""),
+                    ppid=record_dict.get("ppid", 0),
+                    owner=record_dict.get("owner", "N/A"),
+                )
+                if session.dump_process(proc_record):
+                    return jsonify({
+                        "status": "queued",
+                        "pid": pid,
+                        "name": name,
+                        "message": f"Process {pid} queued for memory dump"
+                    })
+            except Exception as exc:
+                logger.warning(f"engine dump path failed for pid {pid}, falling back to direct: {exc}")
+
+    # Scan stopped (or engine unavailable): take the dump directly so the user
+    # can still capture memory after halting collection.
     try:
-        proc_record = ProcessRecord(
-            pid=pid,
-            name=record_dict.get("name", ""),
-            path=record_dict.get("path", ""),
-            cmdline=record_dict.get("commandLine", ""),
-            ppid=record_dict.get("ppid", 0),
-            owner=record_dict.get("owner", "N/A"),
-        )
-        if session.dump_process(proc_record):
-            return jsonify({
-                "status": "queued",
-                "pid": pid,
-                "name": record_dict.get("name", ""),
-                "message": f"Process {pid} queued for memory dump"
-            })
-        else:
-            return jsonify({
-                "error": f"Could not queue process {pid}",
-                "reason": "already dumped or scan not active"
-            }), 409
+        dumps_dir = get_spectra_dumps_dir('on_demand')
+        dump_path = take_process_dump(pid, name, dumps_dir)
+        if not dump_path:
+            return jsonify({"error": f"dump failed for pid {pid}"}), 500
+
+        size = Path(dump_path).stat().st_size if Path(dump_path).exists() else 0
+        dump_record = {
+            "pid": pid,
+            "name": name,
+            "path": record_dict.get("path", ""),
+            "dump_path": dump_path,
+            "dump_size": size,
+            "size": size,
+            "timestamp": datetime.now().isoformat(),
+            "source": "on_demand",
+            "status": "complete",
+            "ppid": int(record_dict.get("ppid", 0) or 0),
+            "commandLine": record_dict.get("commandLine", ""),
+            "owner": record_dict.get("owner", "N/A"),
+            "method": "ProcDump",
+            "loaded_modules": [],
+            "isNewDump": True,
+        }
+
+        with state_lock:
+            scan_state["memory_dumps"] = [
+                item for item in scan_state["memory_dumps"]
+                if int(item.get("pid", 0)) != pid
+            ]
+            scan_state["memory_dumps"].insert(0, dump_record)
+            scan_state["metrics"]["dumps_taken"] = scan_state["metrics"].get("dumps_taken", 0) + 1
+            scan_state["metrics"]["dumps_success"] = scan_state["metrics"].get("dumps_success", 0) + 1
+
+        try:
+            socketio.emit("dump_created", dump_record)
+        except Exception:
+            pass
+        emit_metrics()
+
+        return jsonify({
+            "status": "complete",
+            "pid": pid,
+            "name": name,
+            "dump_path": dump_path,
+            "dump_size": size,
+            "message": f"Memory dump captured for {name} ({pid})"
+        })
     except Exception as exc:
-        logger.exception(f"dump request failed for pid {pid}")
+        logger.exception(f"direct dump failed for pid {pid}")
         return jsonify({"error": f"dump failed: {exc}"}), 500
 
 

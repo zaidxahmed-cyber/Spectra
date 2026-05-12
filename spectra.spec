@@ -8,6 +8,7 @@ added_files = [
     ('tools', 'tools'),
     ('public', 'public'),
     ('server', 'server'),
+    ('custom plugins', 'custom plugins'),
     ('.env', '.'),
 ]
 
