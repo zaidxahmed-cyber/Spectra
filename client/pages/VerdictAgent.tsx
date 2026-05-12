@@ -437,34 +437,9 @@ export default function VerdictAgent() {
         {/* ══════ SIDEBAR (INPUTS) ══════ */}
         <div className="w-[340px] shrink-0 border-r border-[rgba(74,113,156,0.18)] flex flex-col overflow-hidden bg-[linear-gradient(180deg,rgba(9,18,33,0.98),rgba(6,13,24,0.96))]">
           <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-slate-700">
-            {/* Context Inputs */}
             <div>
-              <div className="text-[9px] font-mono text-slate-400 font-bold uppercase tracking-widest mb-2 border-b border-slate-800 pb-1">A - Process Context</div>
-              <div className="space-y-3">
-                <Input value={verdictState.procInfo} onChange={e=>setField('procInfo', e.target.value)} className={editableInput} placeholder="Name & PID" />
-                <Input value={verdictState.parentProc} onChange={e=>setField('parentProc', e.target.value)} className={editableInput} placeholder="Parent Process" />
-                <Input value={verdictState.exePath} onChange={e=>setField('exePath', e.target.value)} className={editableInput} placeholder="Exe Path" />
-                <Textarea value={verdictState.cmdLine} onChange={e=>setField('cmdLine', e.target.value)} className={`${editableInput} min-h-[50px]`} placeholder="Command Line" />
-              </div>
-            </div>
-
-            <div>
-              <div className="text-[9px] font-mono text-slate-400 font-bold uppercase tracking-widest mb-2 border-b border-slate-800 pb-1 mt-4">B - Agent 1 Full JSON</div>
-              <Textarea value={verdictState.dfirReport} onChange={e=>setField('dfirReport', e.target.value)} className={`${editableInput} min-h-[140px] font-mono text-[10px] text-emerald-100/70`} placeholder='{ "preliminary_assessment": ... }' />
-            </div>
-
-            <div>
-              <div className="text-[9px] font-mono text-slate-400 font-bold uppercase tracking-widest mb-2 border-b border-slate-800 pb-1 mt-4">Section C - Features Findings</div>
-              <div className="space-y-3">
-                <div>
-                  <Textarea 
-                    readOnly 
-                    value={verdictState.pluginResults?.spectra_findings ? JSON.stringify(verdictState.pluginResults.spectra_findings, null, 2) : '(No features results)'} 
-                    className="bg-slate-950/80 border-slate-700 text-orange-200/60 text-[10px] font-mono h-64" 
-                    placeholder="(No output)" 
-                  />
-                </div>
-              </div>
+              <div className="text-[9px] font-mono text-slate-400 font-bold uppercase tracking-widest mb-2 border-b border-slate-800 pb-1">Agent 1 JSON Output</div>
+              <Textarea value={verdictState.dfirReport} onChange={e=>setField('dfirReport', e.target.value)} className={`${editableInput} min-h-[calc(100vh-180px)] font-mono text-[10px] text-emerald-100/70`} placeholder='{ "preliminary_assessment": ... }' />
             </div>
           </div>
 
