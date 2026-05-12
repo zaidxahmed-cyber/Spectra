@@ -324,7 +324,7 @@ export default function VerdictAgent() {
         await secretsAPI.saveAnthropicKey(apiKey.trim());
         setHasSavedKey(true);
       }
-      const response = await fetch('http://127.0.0.1:5000/api/forensics/verdict', {
+      const response = await fetch(`${window.location.origin}/api/forensics/verdict`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
