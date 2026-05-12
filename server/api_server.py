@@ -2766,6 +2766,28 @@ def start_scan():
             "volatility_analysis": {"label": "Feature Extraction", "percentage": 0, "status": "idle", "message": "On-demand via DFIR triage"}
         }
 
+    # Collect initial snapshot quickly before background engine starts
+    def _prime_initial_processes():
+        """Collect initial process snapshot for immediate UI population."""
+        initial = []
+        try:
+            collected = list(collect_processes_quick())
+            logger.info(f"Initial process collection: collected {len(collected)} processes")
+            for proc in collected:
+                proc["suspicionScore"] = calculate_suspicion_score(proc)
+                proc["classification"] = classify_process_risk(proc)
+                proc["label"] = "suspicious" if is_suspicious_candidate(proc) else "benign"
+                upserted = _upsert_process_record(proc)
+                initial.append(upserted)
+            logger.info(f"Initial process priming: {len(initial)} processes upserted")
+        except Exception as e:
+            logger.exception(f"Initial process priming failed: {e}")
+        return initial
+
+    initial_processes = _prime_initial_processes()
+    with state_lock:
+        scan_state["metrics"]["processes_collected"] = len(initial_processes)
+
     # Kick off the engine in a background thread so this endpoint returns instantly
     def _kickoff():
         try:
@@ -2778,7 +2800,8 @@ def start_scan():
     threading.Thread(target=_kickoff, daemon=True).start()
 
     with state_lock:
-        processes = list(scan_state["current_processes"])
+        # Always use collected processes - don't fall back to empty current_processes
+        processes = list(initial_processes) if initial_processes else []
         dumps = list(scan_state["memory_dumps"])
         features = (
             list(scan_state["features"].get("suspicious", []))
@@ -4021,35 +4044,6 @@ def reset_data():
         "status": "reset",
         "message": "All scan data cleared"
     })
-
-
-@app.route('/api/secrets/openai/status', methods=['GET'])
-def openai_secret_status():
-    return jsonify({"saved": bool(get_saved_openai_key())})
-
-
-@app.route('/api/secrets/openai', methods=['POST'])
-def save_openai_secret():
-    try:
-        data = request.get_json() or {}
-        api_key = str(data.get('apiKey') or '').strip()
-        if not api_key:
-            return jsonify({"error": "API key is required"}), 400
-        save_openai_key(api_key)
-        return jsonify({"status": "saved", "saved": True})
-    except Exception as e:
-        logger.error(f"Failed to save OpenAI key: {e}")
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route('/api/secrets/openai/clear', methods=['POST'])
-def clear_openai_secret():
-    try:
-        clear_openai_key()
-        return jsonify({"status": "cleared", "saved": False})
-    except Exception as e:
-        logger.error(f"Failed to clear OpenAI key: {e}")
-        return jsonify({"error": str(e)}), 500
 
 
 # ═══════════════════════════════════════════════════════════════

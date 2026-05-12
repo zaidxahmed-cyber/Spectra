@@ -23,55 +23,79 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # Robust config import — works when run as 'server.detection_utils' (PyInstaller/api_server)
 # AND when imported directly from the server/ directory.
+
+# Define defaults at module level
+PROCDUMP_PATH     = "tools/procdump.exe"
+VOLATILITY_PY     = "tools/vol.exe"
+VOL_PLUGINS       = ["windows.pslist", "windows.cmdline", "windows.malfind",
+                     "windows.netscan", "windows.yarascan"]
+DUMP_METHOD       = "procdump"
+PROCDUMP_MODE     = "-ma"
+PROCDUMP_TIMEOUT  = 60
+PROCDUMP_RETRIES  = 1
+PROCDUMP_BACKOFF  = 1.0
+MIN_PID           = 4
+SKIP_PROCESS_NAMES = {"system", "idle"}
+YARA_WEIGHT       = 6.0
+PE_HIT_WEIGHT     = 2.0
+ENTROPY_WEIGHT    = 1.5
+MALFIND_WEIGHT    = 5.0
+SUSPICIOUS_SCORE_THRESHOLD = 6.0
+ENTROPY_THRESHOLD = 7.5
+ENTROPY_CHUNK_MB  = 1
+MIN_SUSPICION_FOR_DUMP = 0
+MAX_DUMP_WORKERS  = 4
+DEFAULT_YARA      = ""
+WMI_EVENT_POLL_MS = 2000
+
+config = None
+
 try:
-    from server import config
+    from server import config as _cfg
     from server.config import *  # packaged / started via api_server.py
+    config = _cfg
 except (ImportError, ModuleNotFoundError):
     try:
-        import config  # type: ignore
-        from config import *      # started directly from server/ dir
+        import config as _cfg  # type: ignore
+        from config import *   # started directly from server/ dir
+        config = _cfg
     except (ImportError, ModuleNotFoundError):
-        # Ultimate fallback — define bare minimum so the module loads
+        # Fallback config object
         class _FallbackConfig:
-            pass
-
+            REKALL_PATH = ""
+            FEATURE_ENGINES = ['volatility']
         config = _FallbackConfig()
-        import os as _os
         from pathlib import Path as _Path
-        PROCDUMP_PATH     = _os.path.join("tools", "procdump.exe")
-        VOLATILITY_PY     = _os.path.join("tools", "vol.exe")
-        VOL_PLUGINS       = ["windows.pslist", "windows.cmdline", "windows.malfind",
-                             "windows.netscan", "windows.yarascan"]
-        DUMP_METHOD       = "procdump"
-        PROCDUMP_MODE     = "-ma"
-        PROCDUMP_TIMEOUT  = 60
-        PROCDUMP_RETRIES  = 1
-        PROCDUMP_BACKOFF  = 1.0
-        MIN_PID           = 4
-        SKIP_PROCESS_NAMES = {"system", "idle"}
-        YARA_WEIGHT       = 6.0
-        PE_HIT_WEIGHT     = 2.0
-        ENTROPY_WEIGHT    = 1.5
-        MALFIND_WEIGHT    = 5.0
-        SUSPICIOUS_SCORE_THRESHOLD = 6.0
-        ENTROPY_THRESHOLD = 7.5
-        ENTROPY_CHUNK_MB  = 1
-        MIN_SUSPICION_FOR_DUMP = 0
-        MAX_DUMP_WORKERS  = 4
-        ANALYSIS_DIR      = _Path(_os.getcwd()) / "SpectraAnalysis"
-        DEFAULT_YARA      = ""
-        WMI_EVENT_POLL_MS = 2000
-        config.REKALL_PATH = ""
-        config.FEATURE_ENGINES = ['volatility']
+        import os as _os
+        ANALYSIS_DIR = _Path(_os.getcwd()) / "SpectraAnalysis"
+
+if config is None:
+    class _FallbackConfig:
+        REKALL_PATH = ""
+        FEATURE_ENGINES = ['volatility']
+    config = _FallbackConfig()
 
 
-# Import MITRE ATT&CK detection module
+# Import MITRE ATT&CK detection module - works both in dev and PyInstaller bundle
+MITRE_AVAILABLE = False
+detect_mitre_techniques = None
+determine_attack_stage = None
+generate_feature_explanations = None
 try:
-    from mitre_detection import detect_mitre_techniques, determine_attack_stage, generate_feature_explanations
+    from server.mitre_detection import detect_mitre_techniques, determine_attack_stage, generate_feature_explanations
     MITRE_AVAILABLE = True
-except ImportError:
-    MITRE_AVAILABLE = False
-    logging.warning("MITRE detection module not available")
+except (ImportError, ModuleNotFoundError):
+    try:
+        from mitre_detection import detect_mitre_techniques, determine_attack_stage, generate_feature_explanations
+        MITRE_AVAILABLE = True
+    except (ImportError, ModuleNotFoundError):
+        logging.warning("MITRE detection module not available - using stubs")
+        def detect_mitre_techniques(proc_rec, analysis_data):
+            return []
+        def determine_attack_stage(mitre_techniques):
+            return "benign"
+        def generate_feature_explanations(proc_rec, analysis_data, mitre_techniques):
+            return []
 
 # System / process libs
 try:
