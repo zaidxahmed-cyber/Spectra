@@ -1,0 +1,570 @@
+[
+  {
+    "id": "T1566.001",
+    "name": "Phishing: Spearphishing Attachment",
+    "description": "Adversaries may send spearphishing emails with malicious attachments to gain initial access. Attachments often contain macros or exploits that execute payloads when opened.",
+    "tactic": "Initial Access",
+    "stage": "Initial",
+    "keywords": ["phishing", "spearphishing", "attachment", "macro", "office", "word", "excel", "email"]
+  },
+  {
+    "id": "T1566.002",
+    "name": "Phishing: Spearphishing Link",
+    "description": "Adversaries send spearphishing emails with malicious links to credential harvesting pages or drive-by downloads.",
+    "tactic": "Initial Access",
+    "stage": "Initial",
+    "keywords": ["phishing", "link", "url", "credential", "harvest", "drive-by"]
+  },
+  {
+    "id": "T1189",
+    "name": "Drive-by Compromise",
+    "description": "Adversaries gain access through a user visiting a malicious website. Scripts run in the browser without user interaction. Often used to deliver fileless payloads via browser exploits.",
+    "tactic": "Initial Access",
+    "stage": "Initial",
+    "keywords": ["drive-by", "browser", "exploit", "javascript", "website", "iframe", "redirect"]
+  },
+  {
+    "id": "T1059.001",
+    "name": "Command and Scripting Interpreter: PowerShell",
+    "description": "Adversaries abuse PowerShell to execute commands, download payloads, and run scripts in memory without touching disk. Commonly used with -EncodedCommand, -enc, Invoke-Expression (IEX), and DownloadString for fileless execution.",
+    "tactic": "Execution",
+    "stage": "Pre-operational",
+    "keywords": ["powershell", "ps1", "invoke-expression", "iex", "encodedcommand", "enc", "downloadstring", "frombase64string", "bypass", "hidden", "noprofile", "-nop", "-w", "scriptblock", "pwsh"]
+  },
+  {
+    "id": "T1059.003",
+    "name": "Command and Scripting Interpreter: Windows Command Shell",
+    "description": "Adversaries abuse cmd.exe to execute malicious commands, batch scripts, and chain commands. Used with /c flag to run commands inline.",
+    "tactic": "Execution",
+    "stage": "Pre-operational",
+    "keywords": ["cmd.exe", "cmd", "/c", "/k", "batch", "bat", "command shell", "shell"]
+  },
+  {
+    "id": "T1059.005",
+    "name": "Command and Scripting Interpreter: Visual Basic",
+    "description": "Adversaries abuse VBScript to execute malicious payloads via wscript.exe and cscript.exe. Commonly used to download and execute fileless malware.",
+    "tactic": "Execution",
+    "stage": "Pre-operational",
+    "keywords": ["wscript.exe", "cscript.exe", "vbs", "vbe", "vbscript", "visual basic", "wshell"]
+  },
+  {
+    "id": "T1059.007",
+    "name": "Command and Scripting Interpreter: JavaScript",
+    "description": "Adversaries use JavaScript or JScript via mshta.exe and wscript.exe for fileless execution. MSHTA is commonly used to execute JavaScript payloads in HTA files.",
+    "tactic": "Execution",
+    "stage": "Pre-operational",
+    "keywords": ["mshta.exe", "mshta", "hta", "javascript", "jscript", "js", "jse", "wsh"]
+  },
+  {
+    "id": "T1106",
+    "name": "Native API",
+    "description": "Adversaries interact directly with Windows APIs to execute code. Includes VirtualAlloc, VirtualAllocEx, WriteProcessMemory, CreateRemoteThread used for memory injection and shellcode execution.",
+    "tactic": "Execution",
+    "stage": "Pre-operational",
+    "keywords": ["virtualalloc", "virtualallocex", "writeprocessmemory", "createremotethread", "ntcreatethreadex", "native api", "winapi", "ntdll"]
+  },
+  {
+    "id": "T1204.001",
+    "name": "User Execution: Malicious Link",
+    "description": "Adversaries rely on users clicking malicious links to execute payloads.",
+    "tactic": "Execution",
+    "stage": "Pre-operational",
+    "keywords": ["user execution", "malicious link", "lnk", "shortcut"]
+  },
+  {
+    "id": "T1204.002",
+    "name": "User Execution: Malicious File",
+    "description": "Adversaries rely on users executing malicious files such as Office documents with embedded macros.",
+    "tactic": "Execution",
+    "stage": "Pre-operational",
+    "keywords": ["malicious file", "macro", "office", "document", "vba", "xlsm", "docm"]
+  },
+  {
+    "id": "T1047",
+    "name": "Windows Management Instrumentation",
+    "description": "Adversaries abuse WMI for lateral movement, execution, and persistence. POSHSPY (APT29) uses WMI event subscriptions to run malicious PowerShell scripts persistently and fileless.",
+    "tactic": "Execution",
+    "stage": "Pre-operational",
+    "keywords": ["wmi", "wmic", "win32_process", "wmiexec", "wmiprvse.exe", "poshspy", "apt29", "wmi subscription", "eventsystem", "__eventfilter"]
+  },
+  {
+    "id": "T1053.005",
+    "name": "Scheduled Task/Job: Scheduled Task",
+    "description": "Adversaries create scheduled tasks to establish persistence and execute payloads at specified times. schtasks.exe /create is the common method.",
+    "tactic": "Persistence",
+    "stage": "Pre-operational",
+    "keywords": ["schtasks", "scheduled task", "taskschd", "at command", "/create", "taskeng.exe", "taskhostw.exe"]
+  },
+  {
+    "id": "T1547.001",
+    "name": "Boot or Logon Autostart Execution: Registry Run Keys",
+    "description": "Adversaries add programs to registry Run keys to achieve persistence. HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run and HKLM equivalents are commonly abused.",
+    "tactic": "Persistence",
+    "stage": "Pre-operational",
+    "keywords": ["currentversion\\run", "currentversion\\runonce", "registry run", "hkcu run", "hklm run", "startup", "autostart", "hkcu\\software\\microsoft\\windows\\currentversion\\run", "hklm\\software\\microsoft\\windows\\currentversion\\run"]
+  },
+  {
+    "id": "T1543.003",
+    "name": "Create or Modify System Process: Windows Service",
+    "description": "Adversaries create or modify Windows services to achieve persistence. Services run as SYSTEM and restart on reboot.",
+    "tactic": "Persistence",
+    "stage": "Pre-operational",
+    "keywords": ["sc.exe", "service", "createservice", "openscmanager", "hklm\\system\\currentcontrolset\\services"]
+  },
+  {
+    "id": "T1546.003",
+    "name": "Event Triggered Execution: Windows Management Instrumentation Event Subscription",
+    "description": "Adversaries use WMI event subscriptions for persistent execution. EventFilter, EventConsumer, and FilterToConsumerBinding are created to trigger scripts on system events.",
+    "tactic": "Persistence",
+    "stage": "Pre-operational",
+    "keywords": ["wmi subscription", "__eventfilter", "__eventconsumer", "activescripteventconsumer", "commandlineeventconsumer", "filtertoconsumerbinding"]
+  },
+  {
+    "id": "T1055",
+    "name": "Process Injection",
+    "description": "Adversaries inject code into running processes to evade detection and escalate privileges. Techniques include DLL injection, process hollowing, and shellcode injection. VAD regions with PAGE_EXECUTE_READWRITE protection are a key indicator.",
+    "tactic": "Privilege Escalation",
+    "stage": "Pre-operational",
+    "keywords": ["process injection", "page_execute_readwrite", "virtualalloc", "writeprocessmemory", "createremotethread", "ntunmapviewofsection", "shellcode", "inject", "rwx", "vad", "private memory"]
+  },
+  {
+    "id": "T1055.001",
+    "name": "Process Injection: Dynamic-link Library Injection",
+    "description": "Adversaries inject malicious DLLs into running processes. Lurk malware injects DLLs into javaaw.exe. Lazarus APT loads malicious DLLs into wuauclt.exe.",
+    "tactic": "Privilege Escalation",
+    "stage": "Pre-operational",
+    "keywords": ["dll injection", "loadlibrary", "loadlibraryex", "reflective dll", "javaaw.exe", "wuauclt.exe", "lurk", "lazarus"]
+  },
+  {
+    "id": "T1055.002",
+    "name": "Process Injection: Portable Executable Injection",
+    "description": "Adversaries inject full PE files into remote processes. MZ/PE headers found in non-image VAD regions indicate PE injection.",
+    "tactic": "Privilege Escalation",
+    "stage": "Pre-operational",
+    "keywords": ["pe injection", "mz header", "pe header", "portable executable", "dos header"]
+  },
+  {
+    "id": "T1055.012",
+    "name": "Process Injection: Process Hollowing",
+    "description": "Adversaries hollow out a legitimate process and replace its memory with malicious code. NtUnmapViewOfSection is used to unmap the original code, then malicious code is written in. Kovter and PlugX use process hollowing.",
+    "tactic": "Privilege Escalation",
+    "stage": "Pre-operational",
+    "keywords": ["process hollowing", "ntunmapviewofsection", "zwunmapviewofsection", "suspended process", "createprocess suspended", "kovter", "plugx"]
+  },
+  {
+    "id": "T1134",
+    "name": "Access Token Manipulation",
+    "description": "Adversaries manipulate access tokens to escalate privileges and bypass controls. Token impersonation and duplication are common techniques.",
+    "tactic": "Privilege Escalation",
+    "stage": "Pre-operational",
+    "keywords": ["token manipulation", "impersonation", "seimpersonateprivilege", "duplicatetoken", "openprocesstoken", "adjusttokenprivileges"]
+  },
+  {
+    "id": "T1027",
+    "name": "Obfuscated Files or Information",
+    "description": "Adversaries obfuscate code to avoid detection. Base64 encoding, XOR, and packing are common. High-entropy memory regions indicate packed or encrypted payloads.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["base64", "obfuscated", "encoded", "packed", "xor", "encrypted", "high entropy", "frombase64string", "convert.frombase64"]
+  },
+  {
+    "id": "T1027.011",
+    "name": "Obfuscated Files or Information: Fileless Storage",
+    "description": "Adversaries store payloads in registry keys or WMI repositories rather than on disk to avoid file-based detection. POSHSPY stores scripts in WMI namespaces.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["registry storage", "wmi storage", "fileless storage", "wmi namespace", "root\\subscription", "poshspy"]
+  },
+  {
+    "id": "T1036",
+    "name": "Masquerading",
+    "description": "Adversaries make processes appear legitimate by using names similar to system processes. Running from wrong paths is a key indicator.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["masquerading", "typosquatting", "wrong path", "syswow64", "dllhost.exe", "powelik", "system32 impersonation"]
+  },
+  {
+    "id": "T1036.005",
+    "name": "Masquerading: Match Legitimate Name or Location",
+    "description": "Adversaries match legitimate process names but run from unexpected locations. Powelik uses dllhost.exe from syswow64 path.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["legitimate name", "wrong location", "syswow64", "dllhost.exe", "rundll32.exe", "svchost.exe", "unusual path", "powelik"]
+  },
+  {
+    "id": "T1112",
+    "name": "Modify Registry",
+    "description": "Adversaries modify registry keys to establish persistence, hide data, or modify system behavior. Kovter stores encrypted payload in registry values.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["modify registry", "reg.exe", "regwrite", "hklm", "hkcu", "hkcr", "hku", "hkcc", "registry modification", "kovter registry"]
+  },
+  {
+    "id": "T1218.005",
+    "name": "System Binary Proxy Execution: Mshta",
+    "description": "Adversaries use mshta.exe to execute malicious HTA content or JavaScript/VBScript. Kovter is known to abuse mshta.exe (PID 11768 case study in Argus paper).",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["mshta.exe", "mshta", "hta", "html application", "kovter mshta"]
+  },
+  {
+    "id": "T1218.010",
+    "name": "System Binary Proxy Execution: Regsvr32",
+    "description": "Adversaries use regsvr32.exe to execute DLLs or COM scriptlets. The /s, /i, and /u flags are used to load payloads without user interaction.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["regsvr32.exe", "regsvr32", "/s", "/i", "/u", "/n", "scrobj.dll", "scriptlet"]
+  },
+  {
+    "id": "T1218.011",
+    "name": "System Binary Proxy Execution: Rundll32",
+    "description": "Adversaries use rundll32.exe to execute DLLs and COM objects to avoid security tools. Can run shellcode through exported functions.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["rundll32.exe", "rundll32", "dll", "entrypoint", "comsvcs.dll", "minidump"]
+  },
+  {
+    "id": "T1562.001",
+    "name": "Impair Defenses: Disable or Modify Tools",
+    "description": "Adversaries disable security tools, antivirus, and monitoring to avoid detection. Includes AMSI bypass and ETW patching.",
+    "tactic": "Defense Evasion",
+    "stage": "Operational",
+    "keywords": ["amsi bypass", "etw patch", "disable av", "disable defender", "set-mppreference", "add-mppreference", "amsi.dll", "amsiutils"]
+  },
+  {
+    "id": "T1620",
+    "name": "Reflective Code Loading",
+    "description": "Adversaries use reflective loading techniques to load DLLs or PE files from memory without touching the filesystem. ReflectiveDLLInjection is commonly used.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["reflective loading", "reflectivedllinjection", "non-file-backed", "no mapped file", "memory only", "in-memory dll"]
+  },
+  {
+    "id": "T1003",
+    "name": "OS Credential Dumping",
+    "description": "Adversaries dump credentials from operating system memory and files. LSASS process memory is a primary target. Tools like Mimikatz are used.",
+    "tactic": "Credential Access",
+    "stage": "Operational",
+    "keywords": ["credential dumping", "mimikatz", "lsass", "sekurlsa", "lsadump", "sam database", "ntlm hash", "credential access"]
+  },
+  {
+    "id": "T1003.001",
+    "name": "OS Credential Dumping: LSASS Memory",
+    "description": "Adversaries dump LSASS process memory to extract credentials. MiniDump, comsvcs.dll, and Mimikatz are used to dump lsass.exe.",
+    "tactic": "Credential Access",
+    "stage": "Operational",
+    "keywords": ["lsass", "lsass.exe", "minidump", "comsvcs.dll", "procdump lsass", "task manager lsass"]
+  },
+  {
+    "id": "T1555.004",
+    "name": "Credentials from Password Stores: Windows Credential Manager",
+    "description": "Adversaries access Windows Credential Manager to steal saved credentials.",
+    "tactic": "Credential Access",
+    "stage": "Operational",
+    "keywords": ["credential manager", "vaultcmd", "invoke-wcmdump", "credentialmanager", "windows vault", "wincred"]
+  },
+  {
+    "id": "T1057",
+    "name": "Process Discovery",
+    "description": "Adversaries enumerate running processes to identify security tools or targets for injection.",
+    "tactic": "Discovery",
+    "stage": "Operational",
+    "keywords": ["tasklist", "get-process", "process discovery", "enumprocesses", "createtoolhelp32snapshot", "processentry32", "ps command"]
+  },
+  {
+    "id": "T1082",
+    "name": "System Information Discovery",
+    "description": "Adversaries gather OS version, hostname, domain, and hardware information to plan attacks.",
+    "tactic": "Discovery",
+    "stage": "Operational",
+    "keywords": ["systeminfo", "get-computerinfo", "hostname", "whoami", "ipconfig", "winver", "wmic os", "environment variables"]
+  },
+  {
+    "id": "T1083",
+    "name": "File and Directory Discovery",
+    "description": "Adversaries enumerate files and directories to identify sensitive data and configuration.",
+    "tactic": "Discovery",
+    "stage": "Operational",
+    "keywords": ["dir", "ls", "get-childitem", "gci", "findstr", "file enumeration", "directory listing"]
+  },
+  {
+    "id": "T1016",
+    "name": "System Network Configuration Discovery",
+    "description": "Adversaries gather network configuration to identify network interfaces, routes, and services.",
+    "tactic": "Discovery",
+    "stage": "Operational",
+    "keywords": ["ipconfig", "netstat", "arp", "route print", "nslookup", "dns discovery", "network config"]
+  },
+  {
+    "id": "T1049",
+    "name": "System Network Connections Discovery",
+    "description": "Adversaries enumerate network connections to identify C2 channels and lateral movement targets.",
+    "tactic": "Discovery",
+    "stage": "Operational",
+    "keywords": ["netstat", "network connections", "get-nettcpconnection", "active connections"]
+  },
+  {
+    "id": "T1021.001",
+    "name": "Remote Services: Remote Desktop Protocol",
+    "description": "Adversaries use RDP for lateral movement between systems.",
+    "tactic": "Lateral Movement",
+    "stage": "Operational",
+    "keywords": ["rdp", "remote desktop", "mstsc.exe", "3389", "terminal service"]
+  },
+  {
+    "id": "T1021.006",
+    "name": "Remote Services: Windows Remote Management",
+    "description": "Adversaries use WinRM for lateral movement and remote command execution.",
+    "tactic": "Lateral Movement",
+    "stage": "Operational",
+    "keywords": ["winrm", "invoke-command", "enter-pssession", "new-pssession", "wsman", "5985", "5986"]
+  },
+  {
+    "id": "T1550.002",
+    "name": "Use Alternate Authentication Material: Pass the Hash",
+    "description": "Adversaries use stolen NTLM hashes to authenticate without knowing plaintext passwords.",
+    "tactic": "Lateral Movement",
+    "stage": "Operational",
+    "keywords": ["pass the hash", "pth", "ntlm", "overpass", "mimikatz sekurlsa::pth"]
+  },
+  {
+    "id": "T1005",
+    "name": "Data from Local System",
+    "description": "Adversaries collect data from local file systems for exfiltration.",
+    "tactic": "Collection",
+    "stage": "Final",
+    "keywords": ["data collection", "file collection", "data staging", "sensitive files", "documents", "credentials file"]
+  },
+  {
+    "id": "T1074.001",
+    "name": "Data Staged: Local Data Staging",
+    "description": "Adversaries stage collected data in a local directory before exfiltration.",
+    "tactic": "Collection",
+    "stage": "Final",
+    "keywords": ["data staging", "temp directory", "archive", "zip", "compress", "staging"]
+  },
+  {
+    "id": "T1071.001",
+    "name": "Application Layer Protocol: Web Protocols",
+    "description": "Adversaries use HTTP and HTTPS for C2 communications. Traffic blends with normal web traffic.",
+    "tactic": "Command and Control",
+    "stage": "Operational",
+    "keywords": ["http", "https", "web protocol", "c2 communication", "beacon", "webclient", "net.webclient", "downloadstring", "invoke-webrequest"]
+  },
+  {
+    "id": "T1071.004",
+    "name": "Application Layer Protocol: DNS",
+    "description": "Adversaries use DNS for C2 communications via DNS tunneling.",
+    "tactic": "Command and Control",
+    "stage": "Operational",
+    "keywords": ["dns", "dns tunneling", "dga", "domain generation", "txt record", "dns c2"]
+  },
+  {
+    "id": "T1571",
+    "name": "Non-Standard Port",
+    "description": "Adversaries use non-standard ports to avoid detection. Common C2 ports include 4444, 8080, 8443, and 1337.",
+    "tactic": "Command and Control",
+    "stage": "Operational",
+    "keywords": ["non-standard port", "unusual port", "4444", "8080", "8443", "1337", "c2 port", "reverse shell"]
+  },
+  {
+    "id": "T1041",
+    "name": "Exfiltration Over C2 Channel",
+    "description": "Adversaries exfiltrate data over the established C2 channel.",
+    "tactic": "Exfiltration",
+    "stage": "Final",
+    "keywords": ["exfiltration", "data exfiltration", "c2 channel", "data theft", "upload", "post request"]
+  },
+  {
+    "id": "T1048",
+    "name": "Exfiltration Over Alternative Protocol",
+    "description": "Adversaries exfiltrate data using DNS, ICMP, or other alternative protocols.",
+    "tactic": "Exfiltration",
+    "stage": "Final",
+    "keywords": ["alternative protocol", "icmp exfil", "dns exfil", "ftp", "smtp exfil"]
+  },
+  {
+    "id": "T1486",
+    "name": "Data Encrypted for Impact",
+    "description": "Adversaries encrypt victim files to deny access and demand ransom. Olympic Destroyer and ransomware families use this technique.",
+    "tactic": "Impact",
+    "stage": "Final",
+    "keywords": ["ransomware", "encryption", "file encrypted", "ransom note", "olympic destroyer", "vssadmin", "shadow copies"]
+  },
+  {
+    "id": "T1490",
+    "name": "Inhibit System Recovery",
+    "description": "Adversaries delete shadow copies and backup files to prevent recovery. Olympic Destroyer uses vssadmin to delete shadow copies.",
+    "tactic": "Impact",
+    "stage": "Final",
+    "keywords": ["vssadmin", "shadow copy", "wbadmin", "bcdedit", "disable recovery", "olympic destroyer"]
+  },
+  {
+    "id": "T1529",
+    "name": "System Shutdown/Reboot",
+    "description": "Adversaries shut down or reboot systems to disrupt services or cover tracks.",
+    "tactic": "Impact",
+    "stage": "Final",
+    "keywords": ["shutdown", "reboot", "exitwindowsex", "initiatesystemshutdown", "shutdown /r", "shutdown /s"]
+  },
+  {
+    "id": "T1140",
+    "name": "Deobfuscate/Decode Files or Information",
+    "description": "Adversaries decode or deobfuscate payloads at runtime. FromBase64String and Invoke-Expression are used to execute encoded scripts.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["deobfuscate", "decode", "frombase64string", "invoke-expression", "iex", "certutil -decode", "decompress"]
+  },
+  {
+    "id": "T1070.004",
+    "name": "Indicator Removal: File Deletion",
+    "description": "Adversaries delete files created during intrusion to reduce forensic evidence.",
+    "tactic": "Defense Evasion",
+    "stage": "Operational",
+    "keywords": ["file deletion", "del", "remove-item", "erase", "indicator removal", "clean tracks"]
+  },
+  {
+    "id": "T1078",
+    "name": "Valid Accounts",
+    "description": "Adversaries use valid credentials to authenticate and blend in with normal activity.",
+    "tactic": "Defense Evasion",
+    "stage": "Operational",
+    "keywords": ["valid accounts", "stolen credentials", "runas", "legitimate account", "pass the hash"]
+  },
+  {
+    "id": "T1497",
+    "name": "Virtualization/Sandbox Evasion",
+    "description": "Adversaries check for sandbox or VM environments to avoid detection during analysis.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["sandbox evasion", "vm detection", "virtualbox", "vmware", "sleep", "timing check", "artifact detection"]
+  },
+  {
+    "id": "T1564.001",
+    "name": "Hide Artifacts: Hidden Files and Directories",
+    "description": "Adversaries hide files and directories to avoid detection.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["hidden", "attrib", "+h", "hidden file", "hidden directory", "setfileattributes"]
+  },
+  {
+    "id": "T1574.002",
+    "name": "Hijack Execution Flow: DLL Side-Loading",
+    "description": "Adversaries place malicious DLLs where legitimate applications will load them. PlugX APT10 and CosmicDuke APT29 use DLL side-loading.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["dll side-loading", "dll hijacking", "plugx", "cosmicduke", "apt10", "apt29", "malicious dll", "search order"]
+  },
+  {
+    "id": "T1055.004",
+    "name": "Process Injection: Asynchronous Procedure Call",
+    "description": "Adversaries use Asynchronous Procedure Calls (APCs) to inject code into processes.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["apc", "queueuserapc", "apc injection", "ntqueueapcthread", "alertable"]
+  },
+  {
+    "id": "T1055.003",
+    "name": "Process Injection: Thread Execution Hijacking",
+    "description": "Adversaries hijack existing threads to execute malicious code. Involves SuspendThread, SetThreadContext, and ResumeThread.",
+    "tactic": "Privilege Escalation",
+    "stage": "Pre-operational",
+    "keywords": ["thread hijacking", "suspendthread", "setthreadcontext", "resumethread", "openthread"]
+  },
+  {
+    "id": "T1119",
+    "name": "Automated Collection",
+    "description": "Adversaries use automated scripts to collect data from multiple sources.",
+    "tactic": "Collection",
+    "stage": "Final",
+    "keywords": ["automated collection", "data harvest", "script collection", "bulk collect"]
+  },
+  {
+    "id": "T1560",
+    "name": "Archive Collected Data",
+    "description": "Adversaries compress collected data before exfiltration.",
+    "tactic": "Collection",
+    "stage": "Final",
+    "keywords": ["archive", "compress", "zip", "rar", "7zip", "tar", "winzip"]
+  },
+  {
+    "id": "T1095",
+    "name": "Non-Application Layer Protocol",
+    "description": "Adversaries use TCP, UDP, or ICMP for C2 communications to avoid HTTP inspection.",
+    "tactic": "Command and Control",
+    "stage": "Operational",
+    "keywords": ["raw socket", "tcp socket", "udp socket", "icmp", "non-http", "custom protocol", "reverse shell tcp"]
+  },
+  {
+    "id": "T1105",
+    "name": "Ingress Tool Transfer",
+    "description": "Adversaries transfer tools or payloads from external infrastructure. DownloadFile, BitsTransfer, and certutil are commonly used.",
+    "tactic": "Command and Control",
+    "stage": "Operational",
+    "keywords": ["downloadfile", "bits", "bitsadmin", "certutil", "wget", "curl", "invoke-webrequest", "urldownloadtofile"]
+  },
+  {
+    "id": "T1485",
+    "name": "Data Destruction",
+    "description": "Adversaries destroy data to deny access. Includes wiping disks and overwriting files.",
+    "tactic": "Impact",
+    "stage": "Final",
+    "keywords": ["data destruction", "wipe", "format", "sdelete", "cipher /w", "dd if=/dev/zero"]
+  },
+  {
+    "id": "T1218.001",
+    "name": "System Binary Proxy Execution: Compiled HTML File",
+    "description": "Adversaries use hh.exe to execute compiled HTML help files containing malicious scripts.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["hh.exe", "chm", "compiled html", "html help"]
+  },
+  {
+    "id": "T1218.009",
+    "name": "System Binary Proxy Execution: Regasm/Regsvcs",
+    "description": "Adversaries use Regasm.exe and Regsvcs.exe to proxy code execution.",
+    "tactic": "Defense Evasion",
+    "stage": "Pre-operational",
+    "keywords": ["regasm.exe", "regsvcs.exe", "regasm", "regsvcs", "com registration"]
+  },
+  {
+    "id": "T1134.001",
+    "name": "Access Token Manipulation: Token Impersonation/Theft",
+    "description": "Adversaries steal and impersonate tokens from privileged processes.",
+    "tactic": "Privilege Escalation",
+    "stage": "Pre-operational",
+    "keywords": ["token impersonation", "token theft", "impersonateloggedonuser", "seimpersonateprivilege", "incognito"]
+  },
+  {
+    "id": "T1543.001",
+    "name": "Create or Modify System Process: Launch Agent",
+    "description": "Adversaries install launch agents for persistence on macOS (referenced for cross-platform context).",
+    "tactic": "Persistence",
+    "stage": "Pre-operational",
+    "keywords": ["launch agent", "launchd", "plist", "persistence agent"]
+  },
+  {
+    "id": "T1546.001",
+    "name": "Event Triggered Execution: Change Default File Association",
+    "description": "Adversaries change default file associations to execute malicious code when certain files are opened.",
+    "tactic": "Persistence",
+    "stage": "Pre-operational",
+    "keywords": ["file association", "hkcu\\software\\classes", "shell\\open\\command", "default file type"]
+  },
+  {
+    "id": "T1547.009",
+    "name": "Boot or Logon Autostart Execution: Shortcut Modification",
+    "description": "Adversaries modify shortcut (LNK) files to execute malicious payloads.",
+    "tactic": "Persistence",
+    "stage": "Pre-operational",
+    "keywords": ["shortcut", "lnk file", "shell link", "startup folder lnk", "wscript.shell createshortcut"]
+  },
+  {
+    "id": "T1021.002",
+    "name": "Remote Services: SMB/Windows Admin Shares",
+    "description": "Adversaries use SMB shares for lateral movement. Olympic Destroyer used network shares.",
+    "tactic": "Lateral Movement",
+    "stage": "Operational",
+    "keywords": ["smb", "admin share", "c$", "ipc$", "net use", "lateral movement smb", "olympic destroyer"]
+  }
+]

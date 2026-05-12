@@ -1,3 +1,4 @@
+import React, { useState, useEffect } from "react";
 import "./global.css";
 
 import { Toaster } from "@/components/ui/toaster";
@@ -5,47 +6,64 @@ import { createRoot } from "react-dom/client";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { HashRouter, Routes, Route } from "react-router-dom";
+import { ScanProvider } from "./lib/ScanContext";
+import Layout from "./pages/Layout";
+import Splash from "./pages/Splash";
 import Dashboard from "./pages/Dashboard";
-import Analysis from "./pages/Analysis";
 import Monitoring from "./pages/Monitoring";
-import Suspicious from "./pages/Suspicious";
-import Memory from "./pages/Memory";
-import Detection from "./pages/Detection";
-import Settings from "./pages/Settings";
-import Help from "./pages/Help";
+import DumpsCollected from "./pages/DumpsCollected";
 import NotFound from "./pages/NotFound";
+import ForensicsAgent from "./pages/ForensicsAgent";
+import VerdictAgent from "./pages/VerdictAgent";
 
 const queryClient = new QueryClient();
 
-const App = () => (
-  <QueryClientProvider client={queryClient}>
-    <TooltipProvider>
-      <Toaster />
-      <Sonner />
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/analysis" element={<Analysis />} />
-          <Route path="/analysis/*" element={<Analysis />} />
-          <Route path="/monitoring" element={<Monitoring />} />
-          <Route path="/monitoring/*" element={<Monitoring />} />
-          <Route path="/suspicious" element={<Suspicious />} />
-          <Route path="/suspicious/*" element={<Suspicious />} />
-          <Route path="/memory" element={<Memory />} />
-          <Route path="/memory/*" element={<Memory />} />
-          <Route path="/detection" element={<Detection />} />
-          <Route path="/detection/*" element={<Detection />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/help" element={<Help />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </BrowserRouter>
-    </TooltipProvider>
-  </QueryClientProvider>
-);
+const App = () => {
+  const [mounted, setMounted] = useState(false);
+  
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (!mounted) return null;
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <Toaster />
+        <Sonner />
+        <ScanProvider>
+          <HashRouter>
+            <Routes>
+              {/* Splash / opening page (no layout) */}
+              <Route path="/splash" element={<Splash />} />
+              <Route path="/" element={<Splash />} />
+
+              {/* Main app pages (with sidebar layout) */}
+              <Route path="/dashboard" element={<Layout><Dashboard /></Layout>} />
+              <Route path="/scan" element={<Layout><Monitoring /></Layout>} />
+              <Route path="/dump" element={<Layout><DumpsCollected /></Layout>} />
+              <Route path="/forensics" element={<Layout><ForensicsAgent /></Layout>} />
+              <Route path="/verdict" element={<Layout><VerdictAgent /></Layout>} />
+
+              {/* Legacy aliases */}
+              <Route path="/dumps" element={<Layout><DumpsCollected /></Layout>} />
+
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </HashRouter>
+        </ScanProvider>
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+};
 
 const rootElement = document.getElementById("root");
 if (rootElement) {
   createRoot(rootElement).render(<App />);
+  // Reveal UI after React mount — prevents FOUC / blur artifact
+  requestAnimationFrame(() => {
+    rootElement.classList.add('hydrated');
+  });
 }

@@ -15,49 +15,29 @@ import { useState } from "react";
 
 const menuItems = [
   {
-    label: "Malicious Behavior Extractor",
+    label: "Dashboard",
     icon: Shield,
-    path: "/analysis",
-    submenu: [
-      { label: "Real-Time Behavior Analysis", path: "/analysis/behavior" },
-      { label: "Historical Patterns", path: "/analysis/patterns" },
-    ],
+    path: "/dashboard",
   },
   {
-    label: "Process Monitoring",
+    label: "Processes",
     icon: Activity,
-    path: "/monitoring",
-    submenu: [
-      { label: "Active Processes", path: "/monitoring/active" },
-      { label: "Process History", path: "/monitoring/history" },
-    ],
+    path: "/scan",
   },
   {
-    label: "Suspicious Process",
-    icon: AlertCircle,
-    path: "/suspicious",
-    submenu: [
-      { label: "Suspicious Processes", path: "/suspicious/list" },
-      { label: "Threat Assessment", path: "/suspicious/assessment" },
-    ],
-  },
-  {
-    label: "Memory Acquisition",
+    label: "Memory Dump",
     icon: TrendingUp,
-    path: "/memory",
-    submenu: [
-      { label: "Memory Dumps", path: "/memory/dumps" },
-      { label: "Analysis Details", path: "/memory/details" },
-    ],
+    path: "/dump",
   },
   {
-    label: "Early-Stage Detector",
+    label: "Forensics Agent",
     icon: BarChart3,
-    path: "/detection",
-    submenu: [
-      { label: "Real-Time Alerts", path: "/detection/alerts" },
-      { label: "Detection History", path: "/detection/history" },
-    ],
+    path: "/forensics",
+  },
+  {
+    label: "Verdict Agent",
+    icon: AlertCircle,
+    path: "/verdict",
   },
 ];
 

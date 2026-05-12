@@ -1,41 +1,22 @@
 import { useLocation, useNavigate } from "react-router-dom";
 import { useEffect } from "react";
-import Layout from "@/components/Layout";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Home } from "lucide-react";
 
 const NotFound = () => {
   const location = useLocation();
   const navigate = useNavigate();
-
-  useEffect(() => {
-    console.error(
-      "404 Error: User attempted to access non-existent route:",
-      location.pathname,
-    );
-  }, [location.pathname]);
+  useEffect(() => { console.error("404:", location.pathname); }, [location.pathname]);
 
   return (
-    <Layout>
-      <div className="flex flex-col items-center justify-center min-h-[60vh]">
-        <div className="text-center max-w-md">
-          <AlertTriangle className="w-16 h-16 text-destructive mx-auto mb-6" />
-          <h1 className="text-4xl font-bold text-foreground mb-2">404</h1>
-          <p className="text-xl text-muted-foreground mb-4">
-            Page not found
-          </p>
-          <p className="text-sm text-muted-foreground mb-8">
-            The page you're looking for doesn't exist or has been moved.
-          </p>
-          <button
-            onClick={() => navigate("/")}
-            className="inline-flex items-center gap-2 px-6 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
-          >
-            Return to Dashboard
-          </button>
-        </div>
-      </div>
-    </Layout>
+    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-[#0a0e1a] via-[#0d1424] to-[#080c18] text-slate-200">
+      <AlertTriangle className="w-14 h-14 text-red-500/50 mb-6" />
+      <h1 className="text-5xl font-bold text-white mb-2">404</h1>
+      <p className="text-slate-400 mb-6">Page not found</p>
+      <button onClick={() => navigate("/dashboard")}
+        className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white rounded-xl font-medium transition-all shadow-lg shadow-cyan-900/20">
+        <Home className="w-4 h-4" /> Back to Home
+      </button>
+    </div>
   );
 };
-
 export default NotFound;

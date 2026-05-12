@@ -5,18 +5,32 @@ import { createServer } from "./server";
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
+  // Use relative paths for Electron compatibility
+  base: "./",
+  
   server: {
     host: "::",
     port: 8080,
+    strictPort: false,
     fs: {
-      allow: ["./client", "./shared"],
-      deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "server/**"],
+      allow: [
+        ".",                                      // allow project root
+        path.resolve(__dirname),                  // allow config directory
+        path.resolve(__dirname, "public"),        // allow public folder
+        path.resolve(__dirname, "client"),        // allow client
+        path.resolve(__dirname, "shared"),        // allow shared
+        path.resolve(__dirname, "server"),        // allow server
+      ],
+      deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**"],
     },
   },
+
   build: {
     outDir: "dist/spa",
   },
+
   plugins: [react(), expressPlugin()],
+
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./client"),
@@ -28,11 +42,9 @@ export default defineConfig(({ mode }) => ({
 function expressPlugin(): Plugin {
   return {
     name: "express-plugin",
-    apply: "serve", // Only apply during development (serve mode)
+    apply: "serve",
     configureServer(server) {
       const app = createServer();
-
-      // Add Express app as middleware to Vite dev server
       server.middlewares.use(app);
     },
   };
