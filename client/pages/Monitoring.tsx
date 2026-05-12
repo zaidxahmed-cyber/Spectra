@@ -56,7 +56,7 @@ function EmptyMark() {
 }
 
 export default function Monitoring() {
-  const { processes, metrics, features, scanning, addTimeline } = useScanContext();
+  const { processes, metrics, features, scanning, addTimeline, userStopped, setUserStopped } = useScanContext();
   const [selectedPid, setSelectedPid] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState("");
   const [stopping, setStopping] = useState(false);
@@ -72,9 +72,9 @@ export default function Monitoring() {
     return Array.from(map.entries()).sort((a, b) => b[1].length - a[1].length);
   }, [processes]);
 
-  // Auto-start scan on mount - Only if NOT already scanning
+  // Auto-start scan on mount - Only if NOT already scanning AND user hasn't explicitly stopped
   useEffect(() => {
-    if (!scanning && !stopping) {
+    if (!scanning && !stopping && !userStopped) {
       handleStartScan();
     }
   }, []);
@@ -82,6 +82,7 @@ export default function Monitoring() {
   async function handleStartScan() {
     try {
       setStopping(false);
+      setUserStopped(false);
       const result: any = await scanAPI.start();
       addTimeline?.({
         time: new Date().toLocaleTimeString(),
@@ -91,7 +92,6 @@ export default function Monitoring() {
       });
       setStatusMsg("Scan active. All processes are being monitored.");
     } catch (err: any) {
-      // If scan is already running, that's OK — the backend will re-emit the state
       if (err?.message?.toLowerCase?.().includes("already running")) {
         setStatusMsg("Scan already active — state re-synced.");
         return;
@@ -103,6 +103,7 @@ export default function Monitoring() {
 
   const handleStopScan = useCallback(async () => {
     setStopping(true);
+    setUserStopped(true);
     try {
       await scanAPI.stop();
       setStatusMsg("Scan stopped. Monitoring paused.");
@@ -111,7 +112,7 @@ export default function Monitoring() {
     } finally {
       setStopping(false);
     }
-  }, [scanAPI]);
+  }, [setUserStopped]);
 
   /* ── What to display in the table ── */
   const sortedProcesses = [...processes].sort((a, b) => {
@@ -226,12 +227,11 @@ export default function Monitoring() {
                     <th>Execution Path</th>
                     <th className="text-right">CPU</th>
                     <th className="text-right">Memory</th>
-                    <th className="w-20">Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {sortedProcesses.map((p) => (
-                    <tr 
+                    <tr
                       key={p.pid}
                       className="hover:bg-slate-800/40 group transition-colors"
                     >
@@ -250,18 +250,6 @@ export default function Monitoring() {
                       </td>
                       <td className="text-right mono text-slate-400">
                         {Math.round(p.memoryUsage)} MB
-                      </td>
-                      <td className="text-center">
-                        <button
-                          onClick={() => handleDumpProcess(p)}
-                          disabled={dumpingPids.has(p.pid)}
-                          className="soc-btn soc-btn--sm soc-btn--ghost !px-2 !py-1 !min-h-auto text-xs"
-                          title="Capture memory dump"
-                        >
-                          <span className="material-symbols-outlined text-[16px]">
-                            {dumpingPids.has(p.pid) ? 'hourglass_top' : 'memory_alt'}
-                          </span>
-                        </button>
                       </td>
                     </tr>
                   ))}

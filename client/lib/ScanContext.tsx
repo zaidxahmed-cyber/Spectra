@@ -144,6 +144,8 @@ interface ScanContextType {
   socket: any;
   scanning: boolean;
   setScanning: (s: boolean) => void;
+  userStopped: boolean;
+  setUserStopped: (s: boolean) => void;
   processes: ProcessInfo[];
   setProcesses: React.Dispatch<React.SetStateAction<ProcessInfo[]>>;
   dumps: DumpInfo[];
@@ -190,6 +192,7 @@ const INITIAL_VERDICT_STATE: VerdictState = {
 export function ScanProvider({ children }: { children: ReactNode }) {
   const [socket, setSocket] = useState<any>(null);
   const [scanning, setScanning] = useState(false);
+  const [userStopped, setUserStopped] = useState(false);
 
   // Stored state
   const [processes, setProcesses] = useState<ProcessInfo[]>([]);
@@ -446,6 +449,8 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     socket,
     scanning,
     setScanning,
+    userStopped,
+    setUserStopped,
     processes,
     setProcesses,
     dumps,
@@ -470,6 +475,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   }), [
     socket,
     scanning,
+    userStopped,
     processes,
     dumps,
     features,

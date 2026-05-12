@@ -4179,10 +4179,16 @@ def clear_openai_secret():
 def _resolve_llm_key(provided_key: str = "") -> str:
     """
     Resolve the best available LLM API key.
-    Priority: provided key > saved OpenAI key > saved Anthropic key.
+    Priority: provided key > config OpenAI key > saved OpenAI key > saved Anthropic key.
     """
     if provided_key:
         return provided_key
+    try:
+        from server.config import OPENAI_API_KEY as _CFG_OPENAI_KEY
+        if _CFG_OPENAI_KEY:
+            return _CFG_OPENAI_KEY
+    except Exception:
+        pass
     openai_key = get_saved_openai_key()
     if openai_key:
         return openai_key

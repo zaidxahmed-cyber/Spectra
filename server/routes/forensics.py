@@ -135,6 +135,12 @@ def analyze_process():
         
         api_key = data.get('apiKey')
         if not api_key:
+            try:
+                from server.config import OPENAI_API_KEY
+                api_key = OPENAI_API_KEY
+            except Exception:
+                api_key = os.getenv('OPENAI_API_KEY', '')
+        if not api_key:
             return jsonify({'error': 'API key is required'}), 400
         
         # Format input for the agent
