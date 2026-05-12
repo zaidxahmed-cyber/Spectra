@@ -2737,7 +2737,32 @@ def start_scan():
     with state_lock:
         already_running = scan_state["is_running"]
     if already_running:
-        return jsonify({"error": "Scan already running"}), 400
+        # Already running — re-emit current state so the UI can hydrate on remount
+        with state_lock:
+            processes = list(scan_state["current_processes"])
+            dumps = list(scan_state["memory_dumps"])
+            features = (
+                list(scan_state["features"].get("suspicious", []))
+                + list(scan_state["features"].get("benign", []))
+                + list(scan_state["features"].get("failed", []))
+            )
+            metrics = scan_state["metrics"].copy()
+            iteration = scan_state["iteration"]
+        socketio.emit('scan_started', {
+            "iteration": iteration,
+            "processes": processes,
+            "dumps": dumps,
+            "features": features,
+            "metrics": metrics,
+        })
+        return jsonify({
+            "status": "already_running",
+            "iteration": iteration,
+            "processCount": len(processes),
+            "dumpCount": len(dumps),
+            "featureCount": len(features),
+            "timestamp": datetime.now().isoformat(),
+        })
 
     if not SPECTRA_ENGINE_AVAILABLE:
         # Legacy fallback path
@@ -2993,6 +3018,12 @@ def stop_scan():
 
     with state_lock:
         metrics = scan_state["metrics"].copy()
+
+    # Notify UI that scan has stopped so it can update the Start/Stop button state
+    socketio.emit('scan_complete', {
+        "stopped": True,
+        "metrics": metrics,
+    })
 
     return jsonify({
         "status": "stopped",

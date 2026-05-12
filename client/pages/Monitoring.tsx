@@ -82,15 +82,20 @@ export default function Monitoring() {
   async function handleStartScan() {
     try {
       setStopping(false);
-      await scanAPI.start();
+      const result: any = await scanAPI.start();
       addTimeline?.({
         time: new Date().toLocaleTimeString(),
         color: "#22c55e",
-        title: "WMI Monitor Synchronized",
-        detail: "Continuous live telemetry channel for process lifecycle events established.",
+        title: result?.status === "already_running" ? "Scan State Re-Synced" : "WMI Monitor Synchronized",
+        detail: `Live telemetry active — ${result?.processCount ?? 0} processes enumerated.`,
       });
       setStatusMsg("Scan active. All processes are being monitored.");
     } catch (err: any) {
+      // If scan is already running, that's OK — the backend will re-emit the state
+      if (err?.message?.toLowerCase?.().includes("already running")) {
+        setStatusMsg("Scan already active — state re-synced.");
+        return;
+      }
       console.error("Failed to start scan", err);
       setStatusMsg(`Error: ${err.message}`);
     }
