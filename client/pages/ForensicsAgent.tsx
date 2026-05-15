@@ -398,7 +398,8 @@ export default function ForensicsAgent() {
     return `${SYSTEM_PROMPT_TEMPLATE}\n\nAVAILABLE VOLATILITY PLUGINS\n${available}\n\nDOCUMENTED PLUGIN WORKFLOW\n${documented}`;
   }, [volatilityCatalog]);
 
-  const sortedProcesses = useMemo(() => [...processes], [processes]);
+  const dumpedPids = useMemo(() => new Set(dumps.map(d => d.pid)), [dumps]);
+  const sortedProcesses = useMemo(() => [...processes].filter(p => dumpedPids.has(p.pid)), [processes, dumpedPids]);
 
   useEffect(() => {
     if (selectedPid === null) return;
@@ -646,268 +647,309 @@ export default function ForensicsAgent() {
   };
   const assessment = jsonResult?.preliminary_assessment;
   const { label: assessLabel, bg: assessBg, border: assessBorder, text: assessText } = assessmentCls(assessment);
-  const readonlyInput = "bg-slate-950/70 border-slate-800 text-slate-300 text-xs cursor-default focus:ring-0";
-  const editableInput = "bg-slate-950/80 border-slate-700 text-slate-200 text-xs focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/40";
+  const readonlyInput = "!bg-[rgba(4,12,28,0.7)] !border-[rgba(6,182,212,0.12)] !text-slate-300 !text-xs !cursor-default !focus:ring-0 !rounded-lg";
+  const editableInput = "!bg-[rgba(4,12,28,0.8)] !border-[rgba(6,182,212,0.18)] !text-slate-200 !text-xs focus:!border-cyan-500 focus:!ring-1 focus:!ring-cyan-500/40 !rounded-lg";
+
+  const secHdr: React.CSSProperties = { fontSize: 9, fontFamily: "monospace", color: "rgba(6,182,212,0.55)", textTransform: "uppercase", letterSpacing: "0.12em", marginBottom: 8, paddingBottom: 6, borderBottom: "1px solid rgba(6,182,212,0.1)", display: "flex", justifyContent: "space-between" };
+  const selStyle: React.CSSProperties = { width: "100%", background: "rgba(4,12,28,0.85)", border: "1px solid rgba(6,182,212,0.2)", borderRadius: 6, color: "#e2f4ff", fontSize: 12, padding: "7px 28px 7px 10px", fontFamily: "'Rajdhani',sans-serif", outline: "none", cursor: "pointer", appearance: "none" };
+  const cardS: React.CSSProperties = { background: "rgba(6,12,28,0.7)", border: "1px solid rgba(6,182,212,0.1)", borderRadius: 8, overflow: "hidden" };
+  const cardHdr = (color = "rgba(6,182,212,0.65)"): React.CSSProperties => ({ background: "rgba(4,10,22,0.55)", padding: "8px 14px", borderBottom: "1px solid rgba(6,182,212,0.08)", fontSize: 10, fontFamily: "monospace", letterSpacing: "0.12em", textTransform: "uppercase", color });
 
   return (
-    <div className="flex min-h-screen flex-col bg-transparent text-slate-200 font-sans">
-      <div className="shrink-0 border-b border-[rgba(74,113,156,0.18)] px-5 py-3 flex items-center justify-between bg-[rgba(6,13,24,0.82)] backdrop-blur-xl">
-        <div>
-          <h1 className="text-lg font-bold tracking-widest text-cyan-300 uppercase font-mono">DFIR Agent</h1>
-          <p className="text-[10px] font-mono uppercase tracking-widest text-slate-500">Live Volatility 3 orchestration console</p>
-        </div>
-        <div className="flex items-center gap-3">
-          {pluginsDone && (
-            <button onClick={goToVerdict} className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold uppercase tracking-widest rounded border border-emerald-400/30 transition-colors">
-              Open Verdict Agent <ArrowRight size={12} />
-            </button>
-          )}
-          <div className="flex items-center gap-2 border border-slate-700/60 bg-slate-950/70 px-3 py-1 rounded">
-            <span className={`w-2 h-2 rounded-full ${isAnalyzing || isRunningPlugins ? 'bg-amber-400 animate-pulse' : 'bg-green-500'}`} />
-            <span className={`text-[10px] font-mono tracking-widest ${isAnalyzing || isRunningPlugins ? 'text-amber-400' : 'text-slate-400'}`}>
-              {isAnalyzing ? 'ANALYZING...' : isRunningPlugins ? 'RUNNING PLUGINS...' : 'READY'}
-            </span>
+    <div className="dash-content" style={{ flexDirection: "row", padding: 24, gap: 18, overflow: "hidden" }}>
+
+      {/* ── Sidebar (process selector) ── */}
+      <div className="pipeline-panel" style={{ width: 320, flexShrink: 0, display: "flex", flexDirection: "column", padding: 0, overflow: "hidden" }}>
+
+        {/* Sidebar header */}
+        <div style={{ padding: "14px 18px", borderBottom: "1px solid rgba(6,182,212,0.1)", background: "rgba(4,12,28,0.5)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <h1 style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 14, fontWeight: 700, color: "#e2f4ff", letterSpacing: "0.22em", margin: 0 }}>DFIR AGENT</h1>
+            {(isAnalyzing || isRunningPlugins) && <span className="live-dot" />}
           </div>
+          <p style={{ margin: "3px 0 0", fontSize: 9, color: "rgba(148,163,184,0.5)", fontFamily: "monospace", letterSpacing: "0.14em", textTransform: "uppercase" }}>
+            Process Selector
+          </p>
+        </div>
+
+        {/* Body */}
+        <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 16 }}>
+
+          {/* Target Process */}
+          <div>
+            <div style={secHdr}><span>Target Process</span><span style={{ color: "#475569", fontWeight: 400 }}>({processes.length})</span></div>
+            <div style={{ position: "relative" }}>
+              <select value={selectedPid ?? ''} onChange={e => setSelectedPid(e.target.value ? Number(e.target.value) : null)} style={selStyle}>
+                <option value="">Select a process to investigate</option>
+                {sortedProcesses.map(p => <option key={p.pid} value={p.pid}>{p.name} (PID: {p.pid})</option>)}
+              </select>
+              <ChevronDown size={11} style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", color: "#475569", pointerEvents: "none" }} />
+            </div>
+          </div>
+
+          {selectedPid && (<>
+            {/* Process Information */}
+            <div>
+              <div style={secHdr}>Process Information</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                <Input readOnly value={pid ? `${pid}` : ''} className={readonlyInput} placeholder="PID" />
+                <Input readOnly value={ppid ? `${ppid}` : ''} className={readonlyInput} placeholder="PPID" />
+                <Input readOnly value={procName} className={readonlyInput} placeholder="Name" />
+                <Input readOnly value={exePath} className={readonlyInput} placeholder="Path" title={exePath} />
+                <Input readOnly value={exePath ? exePath.split('\\').slice(0, -1).join('\\') : ''} className={readonlyInput} placeholder="Location" title={exePath} />
+                <Input readOnly value={memUsage} className={readonlyInput} placeholder="Size" />
+              </div>
+            </div>
+
+            {/* Dump Information */}
+            <div>
+              <div style={secHdr}>Dump Information</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                <Input readOnly value={dumpPath} className={readonlyInput} placeholder="Dump Path" title={dumpPath} />
+                <Input readOnly value={dumpSize} className={readonlyInput} placeholder="Size" />
+                {(() => { const d = dumps.find(x => x.pid === selectedPid); return d?.sha256 ? <Input readOnly value={d.sha256.slice(0,16)+'…'} className={readonlyInput} placeholder="SHA-256" title={d.sha256} /> : <Input readOnly value="—" className={readonlyInput} placeholder="SHA-256" />; })()}
+                {(() => { const d = dumps.find(x => x.pid === selectedPid); return <Input readOnly value={d?.architecture || '—'} className={readonlyInput} placeholder="Architecture" />; })()}
+              </div>
+            </div>
+
+            {/* Memory Capture — themed interactive */}
+            <div>
+              <div style={secHdr}>Memory Capture</div>
+
+              {/* Tool status pill */}
+              <div style={{ marginBottom: 10, padding: "8px 12px", borderRadius: 10, background: "rgba(4,12,28,0.6)", border: "1px solid rgba(6,182,212,0.1)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: "50%", background: winpmemStatus.available ? "#34d399" : "#f87171", boxShadow: `0 0 6px ${winpmemStatus.available ? "#34d399" : "#f87171"}` }} />
+                  <span style={{ fontSize: 10, fontFamily: "'Rajdhani',sans-serif", color: "#cbd5e1", letterSpacing: "0.06em" }}>
+                    {winpmemStatus.available ? `${winpmemStatus.tool_name}` : 'No Capturer'}
+                  </span>
+                </div>
+                <span style={{ fontSize: 8, fontFamily: "monospace", color: winpmemStatus.available ? "#34d399" : "#f87171", textTransform: "uppercase", letterSpacing: "0.14em" }}>
+                  {winpmemStatus.available ? "Ready" : "Missing"}
+                </span>
+              </div>
+
+              {winpmemStatus.existing_images.length > 0 && (
+                <div style={{ marginBottom: 10, borderRadius: 10, border: "1px solid rgba(16,185,129,0.3)", background: "linear-gradient(135deg,rgba(16,185,129,0.08),rgba(5,150,105,0.04))", padding: "8px 12px", fontSize: 10, fontFamily: "monospace", color: "#34d399" }}>
+                  ✓ {winpmemStatus.existing_images.length} image{winpmemStatus.existing_images.length > 1 ? 's' : ''} ready
+                  <div style={{ fontSize: 9, color: "rgba(52,211,153,0.6)", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={winpmemStatus.existing_images[0]?.name}>
+                    {winpmemStatus.existing_images[0]?.name}
+                  </div>
+                </div>
+              )}
+
+              <button
+                disabled={!winpmemStatus.available || winpmemStatus.acquiring}
+                onClick={async () => { setWinpmemStatus(p => ({ ...p, acquiring: true, progress: 'Starting...' })); try { await fetch(`${API_BASE_URL}/api/memory/acquire-ram`, { method: 'POST' }); } catch (e: any) { setWinpmemStatus(p => ({ ...p, acquiring: false, progress: '' })); setError('Failed: ' + e.message); } }}
+                style={{
+                  width: "100%", padding: "11px 14px", fontSize: 11, fontFamily: "'Rajdhani',sans-serif",
+                  letterSpacing: "0.18em", textTransform: "uppercase", fontWeight: 700,
+                  borderRadius: 12, border: "1px solid", position: "relative", overflow: "hidden",
+                  cursor: !winpmemStatus.available ? "not-allowed" : winpmemStatus.acquiring ? "wait" : "pointer",
+                  borderColor: !winpmemStatus.available ? "rgba(100,116,139,0.2)" : winpmemStatus.acquiring ? "rgba(245,158,11,0.5)" : "rgba(6,182,212,0.45)",
+                  background: !winpmemStatus.available ? "rgba(15,23,42,0.3)" :
+                              winpmemStatus.acquiring ? "linear-gradient(135deg,rgba(245,158,11,0.18),rgba(217,119,6,0.1))" :
+                              "linear-gradient(135deg,rgba(6,182,212,0.22),rgba(59,130,246,0.16))",
+                  color: !winpmemStatus.available ? "#475569" : winpmemStatus.acquiring ? "#fbbf24" : "#22d3ee",
+                  boxShadow: !winpmemStatus.available ? "none" : winpmemStatus.acquiring ? "0 0 18px rgba(245,158,11,0.18)" : "0 0 18px rgba(6,182,212,0.2)",
+                  transition: "all 0.25s ease",
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 10,
+                }}
+              >
+                {winpmemStatus.acquiring ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>{winpmemStatus.progress || 'Capturing...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" width={14} height={14}>
+                      <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" />
+                    </svg>
+                    <span>Capture Memory</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </>)}
+        </div>
+
+        <div style={{ flexShrink: 0, padding: 12, borderTop: "1px solid rgba(6,182,212,0.1)" }}>
+          <Button onClick={runAnalysis} disabled={isAnalyzing || isRunningPlugins} className="w-full bg-[linear-gradient(135deg,#00cfff,#4c8fff)] hover:brightness-110 text-[#02111d] border border-cyan-400/30 shadow-[0_0_15px_rgba(0,207,255,0.2)] font-black uppercase tracking-[0.2em] text-xs h-12">
+            {isAnalyzing ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Analyzing...</> : isRunningPlugins ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Running Plugins...</> : <>Run Forensic Triage</>}
+          </Button>
         </div>
       </div>
 
-      <div className="flex flex-1 overflow-hidden">
-        <div className="w-[340px] shrink-0 border-r border-[rgba(74,113,156,0.18)] flex flex-col overflow-hidden bg-[linear-gradient(180deg,rgba(9,18,33,0.98),rgba(6,13,24,0.96))]">
-          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-slate-700">
-            <div>
-              <Label className="text-[10px] text-blue-500/80 uppercase tracking-widest mb-1.5 flex justify-between">
-                <span>Target Process</span><span className="text-slate-500 font-normal">({processes.length})</span>
-              </Label>
-              <div className="relative">
-                <select
-                  value={selectedPid ?? ''}
-                  onChange={e => setSelectedPid(e.target.value ? Number(e.target.value) : null)}
-                  className="w-full bg-[#0a0a0a] border border-slate-700 text-slate-200 text-xs h-8 px-2 pr-7 rounded appearance-none cursor-pointer focus:outline-none focus:border-[#3b82f6]"
-                >
-                  <option value="">Select a process to investigate</option>
-                  {sortedProcesses.map(p => <option key={p.pid} value={p.pid}>{p.name} (PID: {p.pid})</option>)}
-                </select>
-                <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
-              </div>
+      {/* ── Main Results Panel (large) ── */}
+      <div className="pipeline-panel" style={{ flex: 1, display: "flex", flexDirection: "column", padding: 0, overflow: "hidden" }}>
+
+        {/* Results header */}
+        <div style={{ flexShrink: 0, padding: "12px 20px", borderBottom: "1px solid rgba(6,182,212,0.1)", background: "rgba(4,12,28,0.5)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span style={{ fontFamily: "'Orbitron',sans-serif", fontSize: 13, fontWeight: 700, color: "#22d3ee", letterSpacing: "0.22em" }}>RESULTS</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, border: `1px solid ${isAnalyzing || isRunningPlugins ? "rgba(245,158,11,0.4)" : "rgba(6,182,212,0.2)"}`, background: isAnalyzing || isRunningPlugins ? "rgba(245,158,11,0.06)" : "rgba(6,182,212,0.05)", padding: "4px 10px", borderRadius: 999 }}>
+              <span style={{ width: 6, height: 6, borderRadius: "50%", display: "inline-block", background: isAnalyzing || isRunningPlugins ? "#fbbf24" : "#22d3ee", boxShadow: `0 0 6px ${isAnalyzing || isRunningPlugins ? "#fbbf24" : "#22d3ee"}` }} />
+              <span style={{ fontSize: 9, fontFamily: "monospace", letterSpacing: "0.14em", color: isAnalyzing || isRunningPlugins ? "#fbbf24" : "#22d3ee" }}>
+                {isAnalyzing ? "ANALYZING" : isRunningPlugins ? "RUNNING PLUGINS" : "READY"}
+              </span>
             </div>
-
-            {selectedPid && (
-              <div className="space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
-                <div>
-                  <div className="text-[9px] font-mono text-slate-500 uppercase tracking-widest mb-2 border-b border-slate-800 pb-1">Section A - Process Profile</div>
-                  <div className="grid grid-cols-2 gap-2 mb-2">
-                    <Input readOnly value={procName} className={readonlyInput} placeholder="Name" />
-                    <Input readOnly value={pid ? `PID: ${pid}` : ''} className={readonlyInput} placeholder="PID" />
-                    <Input readOnly value={parentName || (ppid ? `PPID: ${ppid}` : '')} className={readonlyInput} placeholder="Parent" />
-                    <Input readOnly value={suspScore} className={readonlyInput} placeholder="Score" />
-                    <Input readOnly value={cpuUsage} className={readonlyInput} placeholder="CPU" />
-                    <Input readOnly value={memUsage} className={readonlyInput} placeholder="Memory" />
-                  </div>
-                  <Textarea readOnly value={cmdLine} className={`${readonlyInput} min-h-[40px]`} placeholder="Command Line..." />
-                </div>
-
-                <div>
-                  <div className="text-[9px] font-mono text-slate-500 uppercase tracking-widest mb-2 border-b border-slate-800 pb-1">Memory Capture</div>
-                  <div className="space-y-3">
-                    <div>
-                      <Label className="text-[9px] text-slate-400 block mb-2">
-                        <span className="flex items-center justify-between">
-                          <span>Physical Memory Acquisition</span>
-                          <span className={`text-[8px] px-1.5 py-0.5 rounded border ${winpmemStatus.available ? 'border-emerald-500/30 text-emerald-400' : 'border-red-500/30 text-red-400'}`}>
-                            {winpmemStatus.available ? `${winpmemStatus.tool_name} Found` : 'No Capturer'}
-                          </span>
-
-                        </span>
-                      </Label>
-                      {winpmemStatus.existing_images.length > 0 && (
-                        <div className="mb-2 rounded border border-emerald-500/30 bg-emerald-950/20 px-3 py-2 text-[10px] font-mono text-emerald-300">
-                          ✓ {winpmemStatus.existing_images.length} image(s) ready — {winpmemStatus.existing_images[0]?.name}
-                        </div>
-                      )}
-                      <button
-                        disabled={!winpmemStatus.available || winpmemStatus.acquiring}
-                        onClick={async () => {
-                          setWinpmemStatus(p => ({ ...p, acquiring: true, progress: 'Starting...' }));
-                          try { await fetch(`${API_BASE_URL}/api/memory/acquire-ram`, { method: 'POST' }); } catch (e: any) {
-                             setWinpmemStatus(p => ({ ...p, acquiring: false, progress: '' }));
-                             setError('Failed to start acquisition: ' + e.message);
-                          }
-                        }}
-
-                        className={`w-full mt-1 py-2 text-[10px] uppercase font-mono tracking-widest rounded border transition-colors ${!winpmemStatus.available ? 'cursor-not-allowed border-slate-700/40 bg-slate-900/40 text-slate-600' : winpmemStatus.acquiring ? 'cursor-wait border-amber-500/30 bg-amber-950/20 text-amber-400' : 'cursor-pointer border-cyan-500/30 bg-cyan-950/20 text-cyan-400 hover:bg-cyan-900/30'}`}
-                      >
-                        {winpmemStatus.acquiring ? `⏳ ${winpmemStatus.progress || 'Capturing...'}` : '⚡ Capture Memory'}
-                      </button>
-
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
-          <div className="shrink-0 p-3 border-t border-[rgba(74,113,156,0.18)] bg-[rgba(6,13,24,0.82)]">
-            <Button onClick={runAnalysis} disabled={isAnalyzing || isRunningPlugins} className="w-full bg-[linear-gradient(135deg,#00cfff,#4c8fff)] hover:brightness-110 text-[#02111d] border border-cyan-400/30 shadow-[0_0_15px_rgba(0,207,255,0.2)] font-black uppercase tracking-[0.2em] text-xs h-12">
-              {isAnalyzing ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Analyzing...</> : isRunningPlugins ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Running Plugins...</> : <>Run Forensic Triage</>}
-            </Button>
+          {pluginsDone && (
+            <button onClick={goToVerdict} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 16px", background: "linear-gradient(135deg,rgba(16,185,129,0.22),rgba(5,150,105,0.12))", border: "1px solid rgba(16,185,129,0.45)", borderRadius: 10, color: "#34d399", fontSize: 11, fontFamily: "'Rajdhani',sans-serif", fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer" }}>
+              Open Verdict Agent <ArrowRight size={12} />
+            </button>
+          )}
+        </div>
+
+        {/* Tab bar */}
+        <div style={{ flexShrink: 0, display: "flex", alignItems: "center", borderBottom: "1px solid rgba(6,182,212,0.1)", background: "rgba(4,12,28,0.3)" }}>
+          {[{ id: 'report', label: 'Assessment Report' }, { id: 'plugins', label: `Plugin Execution${pluginExecLog.length > 0 ? ` (${pluginExecLog.length})` : ''}` }, { id: 'json', label: 'JSON Output' }].map(tab => (
+            <button key={tab.id} onClick={() => setActiveTab(tab.id as any)} style={{ fontSize: 10, fontFamily: "monospace", letterSpacing: "0.12em", textTransform: "uppercase", padding: "12px 20px", borderBottom: "2px solid", marginBottom: -1, transition: "all 0.2s", background: "transparent", cursor: "pointer", borderBottomColor: activeTab === tab.id ? "#22d3ee" : "transparent", color: activeTab === tab.id ? "#22d3ee" : "rgba(148,163,184,0.45)" }}>
+              {tab.label}
+            </button>
+          ))}
+          <div style={{ marginLeft: "auto", padding: "0 14px" }}>
+            {(jsonResult || rawStream) && (
+              <button onClick={copyJSON} style={{ display: "flex", gap: 6, alignItems: "center", padding: "4px 10px", background: "rgba(4,12,28,0.6)", border: "1px solid rgba(6,182,212,0.15)", borderRadius: 4, fontSize: 9, fontFamily: "monospace", letterSpacing: "0.1em", textTransform: "uppercase", color: "#94a3b8", cursor: "pointer" }}>
+                {copied ? <CheckCheck size={11} /> : <Copy size={11} />} {copied ? 'COPIED' : 'COPY JSON'}
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex-1 flex flex-col bg-transparent overflow-hidden">
-          <div className="shrink-0 flex border-b border-[rgba(74,113,156,0.18)] bg-[rgba(6,13,24,0.82)]">
-            {[{ id: 'report', label: 'Assessment Report' }, { id: 'plugins', label: `Plugin Execution${pluginExecLog.length > 0 ? ` (${pluginExecLog.length})` : ''}` }, { id: 'json', label: 'JSON Output' }].map(tab => (
-              <button key={tab.id} onClick={() => setActiveTab(tab.id as any)} className={`text-[10px] uppercase font-mono tracking-widest px-6 py-3 border-b-2 transition-colors ${activeTab === tab.id ? 'border-cyan-400 text-cyan-300' : 'border-transparent text-slate-500 hover:text-slate-300'}`}>
-                {tab.label}
-              </button>
-            ))}
-            <div className="ml-auto mr-4 flex items-center gap-2">
-              {(jsonResult || rawStream) && (
-                <button onClick={copyJSON} className="flex gap-1.5 items-center px-3 py-1 bg-slate-900/80 hover:bg-slate-800 text-[9px] uppercase font-mono tracking-widest rounded text-slate-300 border border-slate-700/70">
-                  {copied ? <CheckCheck size={12} /> : <Copy size={12} />} {copied ? 'COPIED' : 'COPY JSON'}
-                </button>
+        {/* Content */}
+        <div style={{ flex: 1, overflowY: "auto", padding: 20 }}>
+
+          {!isAnalyzing && !isRunningPlugins && !rawStream && !error && (
+            <div className="pipeline-idle">
+              <svg viewBox="0 0 24 24" fill="none" stroke="rgba(6,182,212,0.25)" strokeWidth="1.2" width={52} height={52} style={{ marginBottom: 14 }}><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" strokeLinecap="round" /></svg>
+              <p style={{ color: "rgba(148,163,184,0.35)", fontSize: 12, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.15em", textTransform: "uppercase" }}>Awaiting Evidence</p>
+            </div>
+          )}
+
+          {error && !isAnalyzing && (
+            <Alert variant="destructive" className="max-w-3xl mb-4 border-red-900/50 bg-red-900/10 text-red-400"><AlertCircle className="h-4 w-4" /><AlertDescription className="text-xs font-mono">{error}</AlertDescription></Alert>
+          )}
+
+          {/* Report tab */}
+          {activeTab === 'report' && (rawStream || jsonResult) && (
+            <div style={{ maxWidth: 900, display: "flex", flexDirection: "column", gap: 14 }}>
+              {jsonResult && (
+                <div className={`p-5 rounded-lg border ${assessBg} ${assessBorder}`}>
+                  <div className={`text-sm font-bold tracking-widest uppercase font-mono mb-2 ${assessText}`}>{assessLabel}</div>
+                  <p style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.6 }}>{jsonResult.case_summary}</p>
+                </div>
+              )}
+              {jsonResult?.observed_facts && jsonResult.observed_facts.length > 0 && (
+                <div style={cardS}>
+                  <div style={cardHdr()}>Observed Facts</div>
+                  <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 6 }}>
+                    {jsonResult.observed_facts.map((f, i) => <div key={i} style={{ display: "flex", gap: 10, fontSize: 12, color: "#cbd5e1" }}><span style={{ fontFamily: "monospace", color: "#3b82f6", flexShrink: 0 }}>{String(i+1).padStart(2,'0')}.</span><span>{f}</span></div>)}
+                  </div>
+                </div>
+              )}
+              {jsonResult?.suspicious_indicators && jsonResult.suspicious_indicators.length > 0 && (
+                <div style={cardS}>
+                  <div style={cardHdr("rgba(248,113,113,0.75)")}>Suspicious Indicators ({jsonResult.suspicious_indicators.length})</div>
+                  <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
+                    {jsonResult.suspicious_indicators.map((ind, i) => (
+                      <div key={i} style={{ border: `1px solid ${ind.confidence==='HIGH'?'rgba(239,68,68,0.3)':ind.confidence==='MEDIUM'?'rgba(245,158,11,0.3)':'rgba(100,116,139,0.3)'}`, background: ind.confidence==='HIGH'?'rgba(239,68,68,0.04)':ind.confidence==='MEDIUM'?'rgba(245,158,11,0.04)':'rgba(30,41,59,0.3)', borderRadius: 6, padding: 10, fontSize: 12 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}><span style={{ fontFamily: "monospace", fontWeight: 700, color: ind.confidence==='HIGH'?'#f87171':ind.confidence==='MEDIUM'?'#fbbf24':'#34d399' }}>[{ind.confidence}]</span><span style={{ fontWeight: 600, color: "#e2e8f0" }}>{ind.indicator}</span></div>
+                        <div style={{ color: "#94a3b8", marginBottom: 2 }}><span style={{ color: "#64748b" }}>Evidence: </span>{ind.evidence}</div>
+                        <div style={{ color: "#94a3b8" }}><span style={{ color: "#64748b" }}>Significance: </span>{ind.why_it_matters}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {jsonResult?.plugin_details && jsonResult.plugin_details.length > 0 && (
+                <div style={cardS}>
+                  <div style={cardHdr()}>Recommended Plugins — Priority Order</div>
+                  <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
+                    {jsonResult.plugin_details.sort((a,b) => a.priority - b.priority).map((p, i) => (
+                      <div key={i} style={{ border: "1px solid rgba(6,182,212,0.1)", borderRadius: 6, padding: 10, background: "rgba(4,12,28,0.4)", fontSize: 12 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                          <span style={{ fontFamily: "monospace", fontSize: 9, fontWeight: 700, padding: "2px 6px", borderRadius: 4, border: "1px solid", ...(p.priority===1?{background:"rgba(239,68,68,0.1)",borderColor:"rgba(239,68,68,0.4)",color:"#f87171"}:p.priority===2?{background:"rgba(245,158,11,0.1)",borderColor:"rgba(245,158,11,0.4)",color:"#fbbf24"}:{background:"rgba(59,130,246,0.1)",borderColor:"rgba(59,130,246,0.4)",color:"#60a5fa"}) }}>P{p.priority}</span>
+                          <span style={{ fontFamily: "monospace", color: "#93c5fd", fontWeight: 600 }}>{p.plugin}</span>
+                        </div>
+                        <div style={{ color: "#94a3b8", marginBottom: 2 }}><span style={{ color: "#64748b" }}>Why: </span>{p.why_run}</div>
+                        <div style={{ color: "#94a3b8", marginBottom: 2 }}><span style={{ color: "#64748b" }}>Params: </span>{p.target_parameters}</div>
+                        <div style={{ color: "#94a3b8" }}><span style={{ color: "#64748b" }}>Expects: </span>{p.expected_findings}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {isAnalyzing && !jsonResult && rawStream && (
+                <div style={{ background: "rgba(4,12,28,0.8)", border: "1px solid rgba(6,182,212,0.1)", borderRadius: 8, padding: 16 }}>
+                  <pre style={{ fontSize: 11, fontFamily: "monospace", color: "#cbd5e1", whiteSpace: "pre-wrap" }}>{rawStream}<span style={{ display: "inline-block", width: 6, height: 14, background: "#3b82f6", marginLeft: 4, verticalAlign: "text-bottom", animation: "pulseDot 1s infinite" }} /></pre>
+                </div>
               )}
             </div>
-          </div>
-          <div className="flex-1 overflow-y-auto p-4 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-slate-700">
-            {!isAnalyzing && !isRunningPlugins && !rawStream && !error && (
-              <div className="flex flex-col items-center justify-center h-full opacity-30 select-none">
-                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-slate-700 bg-slate-950/70 text-cyan-300"><span className="material-symbols-outlined text-[30px]">lab_profile</span></div>
-                <div className="font-mono uppercase tracking-widest text-[13px] text-slate-300">Awaiting Evidence</div>
-              </div>
-            )}
-            {error && !isAnalyzing && (
-              <Alert variant="destructive" className="max-w-3xl mb-4 border-red-900/50 bg-red-900/10 text-red-400"><AlertCircle className="h-4 w-4" /><AlertDescription className="text-xs font-mono">{error}</AlertDescription></Alert>
-            )}
-            {activeTab === 'report' && (rawStream || jsonResult) && (
-              <div className="max-w-4xl space-y-5 animate-in slide-in-from-bottom-2 duration-300">
-                {jsonResult && (
-                  <div className={`p-5 rounded border flex items-start gap-4 ${assessBg} ${assessBorder}`}>
-                    <div className="flex-1">
-                      <div className={`text-sm font-bold tracking-widest uppercase font-mono mb-2 ${assessText}`}>{assessLabel}</div>
-                      <p className="text-[13px] leading-relaxed text-slate-300">{jsonResult.case_summary}</p>
-                    </div>
+          )}
+
+          {/* Plugins tab */}
+          {activeTab === 'plugins' && (
+            <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+              {pluginExecLog.length === 0 ? (
+                <div className="pipeline-idle">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="rgba(6,182,212,0.25)" strokeWidth="1.2" width={48} height={48} style={{ marginBottom: 12 }}><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></svg>
+                  <p style={{ fontSize: 12, fontFamily: "'Rajdhani',sans-serif", color: "rgba(148,163,184,0.4)", letterSpacing: "0.12em" }}>Plugins will run after Agent 1 completes</p>
+                </div>
+              ) : (
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+                  <div style={{ flexShrink: 0, marginBottom: 12, borderRadius: 8, border: "1px solid rgba(6,182,212,0.15)", background: "rgba(4,12,28,0.5)", padding: "10px 16px", fontSize: 10, fontFamily: "monospace", letterSpacing: "0.12em", textTransform: "uppercase", color: "#22d3ee", display: "flex", justifyContent: "space-between" }}>
+                    <span>Volatility Terminal Matrix · {pluginExecLog.filter(p => p.status === 'done').length}/{pluginExecLog.length} complete</span>
+                    <span style={{ color: "#475569" }}>6 Window Grid</span>
                   </div>
-                )}
-                {jsonResult?.observed_facts && jsonResult.observed_facts.length > 0 && (
-                  <div className="soc-card rounded">
-                    <div className="bg-slate-950/80 px-4 py-2 border-b border-slate-800 text-[10px] uppercase tracking-widest font-mono text-slate-400">Observed Facts</div>
-                    <div className="p-4 space-y-1">
-                      {jsonResult.observed_facts.map((f, i) => <div key={i} className="text-xs text-slate-300 flex gap-2"><span className="text-blue-500 font-mono flex-shrink-0">{String(i+1).padStart(2,'0')}.</span><span>{f}</span></div>)}
-                    </div>
-                  </div>
-                )}
-                {jsonResult?.suspicious_indicators && jsonResult.suspicious_indicators.length > 0 && (
-                  <div className="soc-card rounded">
-                    <div className="bg-slate-950/80 px-4 py-2 border-b border-slate-800 text-[10px] uppercase tracking-widest font-mono text-rose-400">Suspicious Indicators ({jsonResult.suspicious_indicators.length})</div>
-                    <div className="p-4 space-y-3">
-                      {jsonResult.suspicious_indicators.map((ind, i) => (
-                        <div key={i} className={`border rounded p-3 text-xs ${ind.confidence === 'HIGH' ? 'border-red-600/40 bg-red-900/5' : ind.confidence === 'MEDIUM' ? 'border-amber-500/40 bg-amber-900/5' : 'border-slate-700 bg-slate-800/20'}`}>
-                          <div className="flex items-center gap-2 mb-1"><span className={`font-bold font-mono ${ind.confidence === 'HIGH' ? 'text-red-400' : ind.confidence === 'MEDIUM' ? 'text-amber-400' : 'text-emerald-400'}`}>[{ind.confidence}]</span><span className="font-semibold text-slate-200">{ind.indicator}</span></div>
-                          <div className="text-slate-400 mb-0.5"><span className="text-slate-500">Evidence: </span>{ind.evidence}</div>
-                          <div className="text-slate-400"><span className="text-slate-500">Significance: </span>{ind.why_it_matters}</div>
+                  <div style={{ flex: 1, display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 12, overflowY: "auto" }}>
+                    {[...Array(Math.max(6, pluginExecLog.length))].map((_, i) => {
+                      const entry = pluginExecLog[i];
+                      if (!entry) return (
+                        <div key={`empty-${i}`} style={{ borderRadius: 8, border: "1px dashed rgba(6,182,212,0.12)", background: "rgba(4,12,28,0.3)", height: 300, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                          <span style={{ fontSize: 10, fontFamily: "monospace", color: "rgba(71,85,105,0.5)", letterSpacing: "0.1em", textTransform: "uppercase" }}>Waiting for queue...</span>
                         </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {jsonResult?.plugin_details && jsonResult.plugin_details.length > 0 && (
-                  <div className="soc-card rounded">
-                    <div className="bg-slate-950/80 px-4 py-2 border-b border-slate-800 text-[10px] uppercase tracking-widest font-mono text-cyan-300">Recommended Plugins - Priority Order</div>
-                    <div className="p-4 space-y-3">
-                      {jsonResult.plugin_details.sort((a,b) => a.priority - b.priority).map((p, i) => (
-                        <div key={i} className="border border-slate-800 rounded p-3 text-xs bg-slate-900/30">
-                          <div className="flex items-center gap-2 mb-2"><span className={`font-mono text-[9px] font-bold px-2 py-0.5 rounded border ${p.priority === 1 ? 'bg-red-900/20 border-red-600/50 text-red-400' : p.priority === 2 ? 'bg-amber-900/20 border-amber-500/50 text-amber-400' : 'bg-blue-900/20 border-blue-500/50 text-blue-400'}`}>P{p.priority}</span><span className="font-mono text-blue-300 font-semibold">{p.plugin}</span></div>
-                          <div className="text-slate-400 mb-0.5"><span className="text-slate-500">Why: </span>{p.why_run}</div>
-                          <div className="text-slate-400 mb-0.5"><span className="text-slate-500">Params: </span>{p.target_parameters}</div>
-                          <div className="text-slate-400"><span className="text-slate-500">Expects: </span>{p.expected_findings}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {isAnalyzing && !jsonResult && rawStream && (
-                  <div className="bg-[#111111] border border-slate-800 rounded p-4">
-                    <pre className="text-xs font-mono text-slate-300 whitespace-pre-wrap">{rawStream}<span className="inline-block w-1.5 h-3.5 bg-blue-500 animate-pulse ml-1 align-text-bottom" /></pre>
-                  </div>
-                )}
-              </div>
-            )}
-            {activeTab === 'plugins' && (
-              <div className="h-full flex flex-col">
-                {pluginExecLog.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center h-64 opacity-30 select-none">
-                    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-slate-700 bg-slate-950/70 text-cyan-300"><span className="material-symbols-outlined">terminal</span></div>
-                    <div className="font-mono uppercase tracking-widest text-sm text-slate-400">Plugins will run after Agent 1 completes</div>
-                  </div>
-                ) : (
-                  <div className="flex-1 flex flex-col overflow-hidden">
-                    <div className="shrink-0 mb-4 rounded border border-slate-800 bg-slate-950/50 px-4 py-3 text-[10px] font-mono uppercase tracking-widest text-cyan-300 flex justify-between items-center">
-                      <span>Volatility Terminal Matrix · {pluginExecLog.filter(p => p.status === 'done').length}/{pluginExecLog.length} complete</span>
-                      <span className="text-slate-500">6 Window Grid View</span>
-                    </div>
-                    
-                    <div className="flex-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 overflow-y-auto p-1 scrollbar-thin scrollbar-thumb-slate-700">
-                      {/* Ensure we show at least 6 boxes */}
-                      {[...Array(Math.max(6, pluginExecLog.length))].map((_, i) => {
-                        const entry = pluginExecLog[i];
-                        if (!entry) {
-                          return (
-                            <div key={`empty-${i}`} className="rounded border border-dashed border-slate-800 bg-slate-950/20 h-[300px] flex items-center justify-center">
-                              <span className="text-[10px] font-mono uppercase text-slate-700 tracking-widest">Waiting for queue...</span>
-                            </div>
-                          );
-                        }
-                        
-                        return (
-                          <div key={i} className="flex flex-col rounded border border-slate-800 bg-slate-950/40 h-[300px] overflow-hidden">
-                            <div className="shrink-0 flex items-center gap-3 border-b border-slate-800 bg-slate-950/80 px-3 py-2">
-                              {entry.status === 'pending' && <Clock size={12} className="text-slate-500" />}
-                              {entry.status === 'running' && <Loader2 size={12} className="text-blue-400 animate-spin" />}
-                              {entry.status === 'done' && <CheckCircle2 size={12} className="text-emerald-500" />}
-                              {entry.status === 'error' && <XCircle size={12} className="text-red-500" />}
-                              <span className="flex-1 font-mono text-[10px] uppercase tracking-tight text-blue-300 truncate" title={entry.name}>
-                                {entry.name.includes('parentchild') ? 'Parent-Child Relationships' :
-                                 entry.name.includes('execpath') ? 'Execution Path Analysis' :
-                                 entry.name.includes('regmonitor') ? 'Registry Key Monitoring' :
-                                 entry.name.includes('codeinjection') ? 'Code Injection Detection' :
-                                 entry.name.includes('hollowing') ? 'Process Hollowing Detection' :
-                                 entry.name.includes('netactivity') ? 'Network Activity Analysis' :
-                                 entry.name.split('.').pop() || entry.name}
-                              </span>
-                              {entry.status === 'done' && <span className="text-[9px] font-mono text-slate-500">{entry.duration_s?.toFixed(1)}s</span>}
-                            </div>
-                            <div className="flex-1 bg-black p-2 overflow-hidden flex flex-col">
-                              <div className="flex-1 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-800">
-                                <pre className="whitespace-pre-wrap text-[10px] font-mono leading-tight text-[#00ff88]">
-                                  {entry.output ? (
-                                    (() => {
-                                      try {
-                                        // Try to prettify JSON if it is JSON
-                                        const parsed = JSON.parse(entry.output);
-                                        return JSON.stringify(parsed, null, 2);
-                                      } catch (e) {
-                                        return entry.output;
-                                      }
-                                    })()
-                                  ) : entry.error || 'executing'}
-                                </pre>
-                              </div>
+                      );
+                      return (
+                        <div key={i} style={{ display: "flex", flexDirection: "column", borderRadius: 8, border: "1px solid rgba(6,182,212,0.12)", background: "rgba(4,12,28,0.6)", height: 300, overflow: "hidden" }}>
+                          <div style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 8, borderBottom: "1px solid rgba(6,182,212,0.1)", background: "rgba(4,12,28,0.7)", padding: "8px 12px" }}>
+                            {entry.status === 'pending' && <Clock size={11} style={{ color: "#475569" }} />}
+                            {entry.status === 'running' && <Loader2 size={11} className="animate-spin" style={{ color: "#60a5fa" }} />}
+                            {entry.status === 'done' && <CheckCircle2 size={11} style={{ color: "#34d399" }} />}
+                            {entry.status === 'error' && <XCircle size={11} style={{ color: "#f87171" }} />}
+                            <span style={{ flex: 1, fontFamily: "monospace", fontSize: 10, textTransform: "uppercase", color: "#93c5fd", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={entry.name}>
+                              {entry.name.includes('parentchild') ? 'Parent-Child' : entry.name.includes('execpath') ? 'Exec Path' : entry.name.includes('regmonitor') ? 'Registry Monitor' : entry.name.includes('codeinjection') ? 'Code Injection' : entry.name.includes('hollowing') ? 'Process Hollowing' : entry.name.includes('netactivity') ? 'Network Activity' : entry.name.split('.').pop() || entry.name}
+                            </span>
+                            {entry.status === 'done' && <span style={{ fontSize: 9, fontFamily: "monospace", color: "#475569" }}>{entry.duration_s?.toFixed(1)}s</span>}
+                          </div>
+                          <div style={{ flex: 1, background: "#020810", padding: 8, overflow: "hidden" }}>
+                            <div style={{ height: "100%", overflowY: "auto" }}>
+                              <pre style={{ fontSize: 10, fontFamily: "monospace", color: "#00ff88", whiteSpace: "pre-wrap", lineHeight: 1.4 }}>
+                                {entry.output ? (() => { try { return JSON.stringify(JSON.parse(entry.output), null, 2); } catch { return entry.output; } })() : entry.error || 'executing'}
+                              </pre>
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                )}
-              </div>
-            )}
-            {activeTab === 'json' && (
-              <div className="max-w-4xl">
-                <div className="border border-slate-800 bg-[#111111] rounded overflow-hidden">
-                  <div className="p-4 overflow-x-auto">{jsonResult ? <JSONViewer data={jsonResult} /> : rawStream ? <pre className="text-xs font-mono text-slate-300 whitespace-pre-wrap">{rawStream}</pre> : <div className="text-xs text-slate-500 italic font-mono">// Run analysis to see JSON output</div>}</div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* JSON tab */}
+          {activeTab === 'json' && (
+            <div style={{ maxWidth: 900 }}>
+              <div style={{ background: "rgba(4,12,28,0.8)", border: "1px solid rgba(6,182,212,0.1)", borderRadius: 8, overflow: "hidden" }}>
+                <div style={{ padding: 16, overflowX: "auto" }}>
+                  {jsonResult ? <JSONViewer data={jsonResult} /> : rawStream ? <pre style={{ fontSize: 11, fontFamily: "monospace", color: "#cbd5e1", whiteSpace: "pre-wrap" }}>{rawStream}</pre> : <div style={{ fontSize: 12, color: "#475569", fontFamily: "monospace", fontStyle: "italic" }}>// Run analysis to see JSON output</div>}
                 </div>
               </div>
-            )}
-          </div>
+            </div>
+          )}
+
         </div>
       </div>
     </div>

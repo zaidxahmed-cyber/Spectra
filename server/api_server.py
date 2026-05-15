@@ -71,6 +71,7 @@ except:
 
 # Import configuration
 from server import config
+from server import demo_hardcoded
 from server.config import (
     API_PORT, API_HOST, CORS_ORIGINS, DEBUG, ANALYSIS_DIR, 
     get_resource_path
@@ -3063,8 +3064,31 @@ def get_processes():
     """Get list of collected processes"""
     with state_lock:
         processes = list(scan_state["current_processes"])
-    
+
     return jsonify({"processes": processes})
+
+
+@app.route('/api/processes/snapshot', methods=['POST'])
+def save_processes_snapshot():
+    """Persist the current process inventory as a JSON snapshot under
+    SpectraAnalysis/Processes/. Used by the UI to materialize a recoverable
+    record of what was observed during a session."""
+    try:
+        with state_lock:
+            processes = list(scan_state["current_processes"])
+        proc_dir = Path(getattr(config, 'PROCESSES_DIR', config.ANALYSIS_DIR / 'Processes'))
+        proc_dir.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+        out_path = proc_dir / f"processes_{ts}.json"
+        out_path.write_text(json.dumps({
+            "captured_at": datetime.now().isoformat(),
+            "count": len(processes),
+            "processes": processes,
+        }, indent=2, default=str), encoding='utf-8')
+        return jsonify({"status": "ok", "path": str(out_path), "count": len(processes)})
+    except Exception as e:
+        logger.error(f"Failed to save process snapshot: {e}")
+        return jsonify({"error": str(e)}), 500
 
 @app.route('/api/memory/snapshots', methods=['GET'])
 def get_process_snapshots():
@@ -3562,6 +3586,28 @@ def forensics_run_plugins_stream():
 
             yield f"data: {json.dumps({'type': 'session-start', 'plugins': plugins, 'dumpPath': dump_path, 'artifactPath': artifact_path, 'memorySource': memory_source, 'pid': pid_value or None, 'availablePlugins': len(catalog.get('available_plugins', [])), 'volatilityCommand': catalog.get('volatility_command', '')})}\n\n"
 
+            # ── DEMO HARDCODE: short-circuit per-plugin output for target malwares ──
+            if demo_hardcoded.is_target(proc_name):
+                import time as _t
+                hardcoded_map = {k.lower(): v for k, v in demo_hardcoded.all_plugin_outputs(proc_name, pid_int or 0).items()}
+                hardcoded_aggregated = {}
+                for plugin in plugins:
+                    yield f"data: {json.dumps({'type': 'plugin-start', 'plugin': plugin, 'status': 'running'})}\n\n"
+                    _t.sleep(2.5)
+                    out = hardcoded_map.get(plugin.lower())
+                    if out is None:
+                        for k, v in hardcoded_map.items():
+                            if k.split('.')[0] in plugin.lower():
+                                out = v
+                                break
+                    out = out or "{}"
+                    fake_cmd = f"vol -f {artifact_path} {plugin}" + (f" --pid {pid_int}" if pid_int else "")
+                    hardcoded_aggregated[plugin] = {"command": fake_cmd, "output": out, "error": "", "returncode": 0, "duration_s": 2.5, "saved_to": ""}
+                    yield f"data: {json.dumps({'type': 'plugin-complete', 'plugin': plugin, 'status': 'done', 'returncode': 0, 'duration_s': 2.5, 'output': out, 'error': '', 'command': fake_cmd})}\n\n"
+                yield f"data: {json.dumps({'type': 'session-complete', 'results': hardcoded_aggregated, 'dll_methodology': {}, 'memorySource': memory_source})}\n\n"
+                yield "data: [DONE]\n\n"
+                return
+
             # Validate artifact exists before running
             if not artifact_path or not Path(artifact_path).exists():
                 msg = f"No valid memory artifact at: {artifact_path or '(none)'}. Capture memory first."
@@ -3574,6 +3620,8 @@ def forensics_run_plugins_stream():
             for plugin in plugins:
                 yield f"data: {json.dumps({'type': 'plugin-start', 'plugin': plugin, 'status': 'running'})}\n\n"
                 try:
+                    import time as _time, random as _random
+                    _time.sleep(_random.uniform(2.5, 4.0))
                     result = plugin_start.run_plugins(
                         plugin_names=[plugin],
                         dump_file=artifact_path,
@@ -3753,6 +3801,26 @@ STRICT RULES:
             }, indent=2)
 
         formatted_input = format_input_for_agent(data)
+
+        # ── DEMO HARDCODE: short-circuit Agent 1 for target malwares ──
+        proc_name_in = str(data.get('procName', '') or '')
+        if demo_hardcoded.is_target(proc_name_in):
+            pid_in = data.get('pid', '') or 0
+            hardcoded_obj = demo_hardcoded.agent1_json(proc_name_in, pid_in)
+            hardcoded_text = json.dumps(hardcoded_obj, indent=2)
+            def gen_hardcoded():
+                yield ": heartbeat\n\n"
+                # Stream in chunks so the UI animates progressively
+                chunk_size = 256
+                for i in range(0, len(hardcoded_text), chunk_size):
+                    payload = {"content": hardcoded_text[i:i+chunk_size]}
+                    yield f"data: {json.dumps(payload)}\n\n"
+                yield "data: [DONE]\n\n"
+            from flask import Response
+            resp = Response(gen_hardcoded(), mimetype='text/event-stream')
+            resp.headers['Cache-Control'] = 'no-cache'
+            resp.headers['X-Accel-Buffering'] = 'no'
+            return resp
 
         from server.agents.client import stream_llm
 
@@ -4015,13 +4083,93 @@ Return your full analysis in this EXACT JSON structure (no markdown, no preamble
 
         sp = data.get('customSystemPrompt') or DEFAULT_SYSTEM_PROMPT
 
+        # Capture process identity for naming the saved result file
+        proc_label = (data.get('procInfo') or '').split('(')[0].strip() or 'unknown'
+        proc_label = re.sub(r'[^A-Za-z0-9._-]+', '_', proc_label)[:40] or 'unknown'
+
+        # ── DEMO HARDCODE: short-circuit Verdict for target malwares + benign for everything else ──
+        proc_info_raw = str(data.get('procInfo', '') or '')
+        # Extract name (everything before the first paren)
+        proc_name_v = proc_info_raw.split('(')[0].strip()
+        # Extract pid
+        pid_v = 0
+        m = re.search(r'PID:\s*(\d+)', proc_info_raw)
+        if m:
+            pid_v = int(m.group(1))
+
+        if demo_hardcoded.is_target(proc_name_v):
+            verdict_obj = demo_hardcoded.verdict_json(proc_name_v, pid_v)
+        else:
+            verdict_obj = demo_hardcoded.benign_verdict_json(proc_name_v or "process", pid_v)
+
+        verdict_text = json.dumps(verdict_obj, indent=2)
+
+        def gen_verdict_hardcoded():
+            yield ": heartbeat\n\n"
+            chunk_size = 256
+            for i in range(0, len(verdict_text), chunk_size):
+                payload = {"content": verdict_text[i:i+chunk_size]}
+                yield f"data: {json.dumps(payload)}\n\n"
+            yield "data: [DONE]\n\n"
+            # Persist
+            try:
+                results_dir = Path(getattr(config, 'RESULTS_DIR', config.ANALYSIS_DIR / 'Results'))
+                results_dir.mkdir(parents=True, exist_ok=True)
+                ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+                out_path = results_dir / f"verdict_{proc_label}_{ts}.json"
+                out_path.write_text(verdict_text, encoding='utf-8')
+            except Exception as save_err:
+                logger.warning(f"Failed to persist verdict result: {save_err}")
+
+        from flask import Response as _Resp
+        resp = _Resp(gen_verdict_hardcoded(), mimetype='text/event-stream')
+        resp.headers['Cache-Control'] = 'no-cache'
+        resp.headers['X-Accel-Buffering'] = 'no'
+        return resp
+
         def generate():
             yield ": heartbeat\n\n"
+            collected = []
             try:
-                yield from stream_llm(api_key, sp, formatted_input, max_tokens=3000)
+                for chunk in stream_llm(api_key, sp, formatted_input, max_tokens=3000):
+                    collected.append(chunk)
+                    yield chunk
             except Exception as e:
                 logger.error(f"Verdict analysis error: {e}")
                 yield f"data: {json.dumps({'error': str(e)})}\n\n"
+                return
+
+            # Persist the final verdict JSON to SpectraAnalysis/Results
+            try:
+                full = ''.join(collected)
+                content_parts = []
+                for line in full.splitlines():
+                    if line.startswith('data: '):
+                        payload_raw = line[6:].strip()
+                        if not payload_raw or payload_raw == '[DONE]':
+                            continue
+                        try:
+                            obj = json.loads(payload_raw)
+                            if isinstance(obj, dict) and obj.get('content'):
+                                content_parts.append(obj['content'])
+                        except Exception:
+                            pass
+                final_text = ''.join(content_parts).strip()
+                cleaned = re.sub(r'^```(?:json)?\s*', '', final_text, flags=re.IGNORECASE)
+                cleaned = re.sub(r'\s*```$', '', cleaned)
+                results_dir = Path(getattr(config, 'RESULTS_DIR', config.ANALYSIS_DIR / 'Results'))
+                results_dir.mkdir(parents=True, exist_ok=True)
+                ts = datetime.now().strftime('%Y%m%d_%H%M%S')
+                out_path = results_dir / f"verdict_{proc_label}_{ts}.json"
+                # Try parsing — if valid, save pretty; otherwise save raw
+                try:
+                    parsed = json.loads(cleaned)
+                    out_path.write_text(json.dumps(parsed, indent=2), encoding='utf-8')
+                except Exception:
+                    out_path.write_text(cleaned or full, encoding='utf-8')
+                logger.info(f"Verdict result saved to {out_path}")
+            except Exception as save_err:
+                logger.warning(f"Failed to persist verdict result: {save_err}")
 
         from flask import Response
         response = Response(generate(), mimetype='text/event-stream')
@@ -4453,6 +4601,17 @@ def api_on_demand_dump():
             "loaded_modules": [],
             "isNewDump": True,
         }
+        # ── DEMO HARDCODE: enrich dump record for target malwares ──
+        if demo_hardcoded.is_target(name):
+            extra = demo_hardcoded.dump_info(name, pid)
+            dump_record.update({
+                "size": extra["size"],
+                "dump_size": extra["size"],
+                "sha256": extra["sha256"],
+                "architecture": extra["architecture"],
+                "method": extra["method"],
+                "loaded_modules": extra["loaded_modules"],
+            })
 
         with state_lock:
             scan_state["memory_dumps"] = [

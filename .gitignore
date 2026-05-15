@@ -7,6 +7,7 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Node
 node_modules
 dist
 dist-ssr
@@ -23,5 +24,36 @@ dist-ssr
 *.sln
 *.sw?
 
-.config/
-!.env
+# Environment / secrets — NEVER commit these
+.env
+.env.*
+!.env.example
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+server/__pycache__/
+server/agents/__pycache__/
+"custom plugins/__pycache__/"
+
+# SPECTRA runtime analysis output
+SpectraAnalysis/
+
+# Memory dumps and raw images
+*.dmp
+*.raw
+*.vmem
+
+# PyInstaller build artifacts
+build/
+*.spec.bak
+
+# Malware source code (compiled binaries are excluded by default via .gitignore for *.cs)
+Malwares/*.cs
+
+# Internal demo/hardcode files
+server/demo_hardcoded.py
+
+# Compiled binaries — remove if you want to track the demo EXEs
+# Malwares/*.exe

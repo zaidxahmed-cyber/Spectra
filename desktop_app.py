@@ -45,11 +45,10 @@ def start_flask_backend():
     try:
         from server.api_server import app, socketio, start_wmi_monitor
         from server.config import API_HOST, API_PORT
-        start_wmi_monitor()
         logger.info(f"Starting Spectra backend on {API_HOST}:{API_PORT}")
         socketio.run(app, host=API_HOST, port=API_PORT, debug=False, allow_unsafe_werkzeug=True)
     except Exception as e:
-        logger.error(f"Backend startup failed: {e}")
+        logger.error(f"Backend startup failed: {e}", exc_info=True)
 
 def wait_for_backend(host: str, port: int, timeout: int = 15):
     """Wait until the Flask backend is responding."""

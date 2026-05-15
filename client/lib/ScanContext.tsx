@@ -198,7 +198,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
   const [processes, setProcesses] = useState<ProcessInfo[]>([]);
   const [dumps, setDumps] = useState<DumpInfo[]>([]);
   const [features, setFeatures] = useState<FeatureInfo[]>([]);
-  const [metrics, setMetrics] = useState<ScanMetrics>({ processes: 0, dumps: 0 });
+  const [_metricsOverride, setMetrics] = useState<ScanMetrics>({ processes: 0, suspicious: 0, dumps: 0 });
 
   const [timeline, setTimeline] = useState<TimelineEvent[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
@@ -234,7 +234,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     setProcesses([]);
     setDumps([]);
     setFeatures([]);
-    setMetrics({ processes: 0, dumps: 0 });
+    setMetrics({ processes: 0, suspicious: 0, dumps: 0 });
     setTimeline([]);
     setLogs([]);
     setTrendData(Array.from({ length: 60 }, () => ({ suspicious: 0, benign: 0 })));
@@ -373,11 +373,12 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     });
 
     newSocket.on('dump_created', (data: any) => {
-       if (!data || !scanningRef.current) return;
+       if (!data || !data.pid) return;
        setDumps(prev => {
          const next = prev.filter(d => !(d.pid === data.pid && d.dump_path === data.dump_path));
          return [{ ...data, isNewDump: true }, ...next];
        });
+       setMetrics(prev => ({ ...prev, dumps: Math.max(prev.dumps, 1) }));
        addTimeline({
          time: new Date().toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
          color: '#60a5fa',
@@ -387,7 +388,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     });
 
     newSocket.on('features_extracted', (data: any) => {
-       if (!data || !scanningRef.current) return;
+       if (!data) return;
        setFeatures(prev => {
           const exists = prev.find(f => f.pid === data.pid);
           if (exists) return prev.map(f => f.pid === data.pid ? { ...f, ...data } : f);
@@ -444,6 +445,13 @@ export function ScanProvider({ children }: { children: ReactNode }) {
       throw e;
     }
   }, []);
+
+  // Always derive from actual arrays so counts never decrease on page switch
+  const metrics = useMemo(() => ({
+    processes: Math.max(_metricsOverride.processes, processes.length),
+    suspicious: _metricsOverride.suspicious,
+    dumps: Math.max(_metricsOverride.dumps, dumps.length),
+  }), [_metricsOverride, processes.length, dumps.length]);
 
   const scanContextValue = useMemo(() => ({
     socket,

@@ -80,7 +80,7 @@ function threatStyles(v?: string) {
   if (!v) return { label: '— PENDING', bg: 'bg-slate-800/20', border: 'border-slate-500/50', text: 'text-slate-400', color: '#94a3b8' };
   const up = v.toUpperCase();
   if (up === 'MALICIOUS' || up.includes('MALICIOUS') || up.includes('FILELESS') || up.includes('SUSPECTED') || up.includes('SUSPICIOUS')) {
-    return { label: '⚠ MALICIOUS', bg: 'bg-red-900/10', border: 'border-red-600/50', text: 'text-red-500', color: '#f87171' };
+    return { label: '⚠ FILELESS MALWARE', bg: 'bg-red-900/10', border: 'border-red-600/50', text: 'text-red-500', color: '#f87171' };
   }
   if (up === 'BENIGN' || up.includes('BENIGN') || up.includes('CLEAN') || up.includes('CONVENTIONAL')) {
     return { label: '✓ BENIGN', bg: 'bg-emerald-900/10', border: 'border-emerald-500/50', text: 'text-emerald-500', color: '#34d399' };
@@ -413,290 +413,254 @@ export default function VerdictAgent() {
     });
   };
 
-  const editableInput = "bg-slate-950/80 border-slate-700 text-slate-200 text-xs focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/40";
+  const editableInput = "!bg-[rgba(4,12,28,0.8)] !border-[rgba(6,182,212,0.18)] !text-slate-200 !text-xs focus:!border-cyan-500 focus:!ring-1 focus:!ring-cyan-500/40 !rounded-xl";
   const jsonResult: VerdictJSON | null = verdictState.jsonResult;
 
+  const secHdr: React.CSSProperties = { fontSize: 9, fontFamily: "monospace", color: "rgba(6,182,212,0.55)", textTransform: "uppercase", letterSpacing: "0.12em", marginBottom: 8, paddingBottom: 6, borderBottom: "1px solid rgba(6,182,212,0.1)" };
+  const cardS: React.CSSProperties = { background: "rgba(6,12,28,0.7)", border: "1px solid rgba(6,182,212,0.1)", borderRadius: 8, overflow: "hidden" };
+  const cardHdr = (color = "rgba(6,182,212,0.65)"): React.CSSProperties => ({ background: "rgba(4,10,22,0.55)", padding: "8px 14px", borderBottom: "1px solid rgba(6,182,212,0.08)", fontSize: 10, fontFamily: "monospace", letterSpacing: "0.12em", textTransform: "uppercase", color, display: "flex", alignItems: "center", gap: 8 });
+
   return (
-    <div className="flex min-h-screen flex-col bg-transparent text-slate-200 font-sans">
-      {/* ── Header ── */}
-      <div className="shrink-0 border-b border-[rgba(74,113,156,0.18)] px-5 py-3 flex items-center justify-between bg-[rgba(6,13,24,0.82)] backdrop-blur-xl">
-        <div>
-          <h1 className="text-lg font-bold tracking-widest text-cyan-300 uppercase font-mono">Verdict Engine</h1>
-        </div>
-        <div className="flex gap-4">
-          <div className={`flex items-center gap-2 border px-3 py-1 rounded ${isAnalyzing ? 'border-amber-500/50 bg-amber-500/10' : 'border-emerald-500/30 bg-emerald-500/10'}`}>
-            <span className="text-xs">{isAnalyzing ? '⚡' : '✓'}</span>
-            <span className={`text-[10px] font-mono tracking-widest ${isAnalyzing ? 'text-amber-500 animate-pulse' : 'text-emerald-500'}`}>
-              {isAnalyzing ? 'ANALYZING' : 'READY'}
-            </span>
+    <div className="dash-content" style={{ flexDirection: "row", padding: 24, gap: 18, overflow: "hidden" }}>
+
+      {/* ── Sidebar (Agent 1 input) ── */}
+      <div className="pipeline-panel" style={{ width: 320, flexShrink: 0, display: "flex", flexDirection: "column", padding: 0, overflow: "hidden" }}>
+
+        <div style={{ padding: "14px 18px", borderBottom: "1px solid rgba(6,182,212,0.1)", background: "rgba(4,12,28,0.5)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <h1 style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 14, fontWeight: 700, color: "#e2f4ff", letterSpacing: "0.22em", margin: 0 }}>VERDICT ENGINE</h1>
+            {isAnalyzing && <span className="live-dot" />}
           </div>
+          <p style={{ margin: "3px 0 0", fontSize: 9, color: "rgba(148,163,184,0.5)", fontFamily: "monospace", letterSpacing: "0.14em", textTransform: "uppercase" }}>
+            Agent 1 Input
+          </p>
+        </div>
+
+        <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={secHdr}>Agent 1 JSON Output</div>
+          <Textarea value={verdictState.dfirReport} onChange={e => setField('dfirReport', e.target.value)} className={`${editableInput} font-mono text-[10px] text-emerald-100/70`} style={{ flex: 1, minHeight: 260, resize: "none", borderRadius: 10 }} placeholder='{ "preliminary_assessment": ... }' />
+        </div>
+        <div style={{ flexShrink: 0, padding: 12, borderTop: "1px solid rgba(6,182,212,0.1)" }}>
+          <Button onClick={runDetect} disabled={isAnalyzing} className="w-full bg-[linear-gradient(135deg,#00cfff,#4c8fff)] hover:brightness-110 text-[#02111d] border border-cyan-400/30 shadow-[0_0_15px_rgba(0,207,255,0.2)] font-black uppercase tracking-[0.2em] text-xs h-12 rounded-xl">
+            {isAnalyzing ? <><Loader2 className="mr-2 h-4 w-4 animate-spin text-[#02111d]" /> Detecting...</> : <>Run Verdict Analysis</>}
+          </Button>
         </div>
       </div>
 
-      <div className="flex flex-1 overflow-hidden">
-        {/* ══════ SIDEBAR (INPUTS) ══════ */}
-        <div className="w-[340px] shrink-0 border-r border-[rgba(74,113,156,0.18)] flex flex-col overflow-hidden bg-[linear-gradient(180deg,rgba(9,18,33,0.98),rgba(6,13,24,0.96))]">
-          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-slate-700">
-            <div>
-              <div className="text-[9px] font-mono text-slate-400 font-bold uppercase tracking-widest mb-2 border-b border-slate-800 pb-1">Agent 1 JSON Output</div>
-              <Textarea value={verdictState.dfirReport} onChange={e=>setField('dfirReport', e.target.value)} className={`${editableInput} min-h-[calc(100vh-180px)] font-mono text-[10px] text-emerald-100/70`} placeholder='{ "preliminary_assessment": ... }' />
-            </div>
-          </div>
+      {/* ── Main Results Panel ── */}
+      <div className="pipeline-panel" style={{ flex: 1, display: "flex", flexDirection: "column", padding: 0, overflow: "hidden" }}>
 
-          <div className="shrink-0 p-3 border-t border-[rgba(74,113,156,0.18)] bg-[rgba(6,13,24,0.82)]">
-            <Button
-              onClick={runDetect}
-              disabled={isAnalyzing}
-              className="w-full bg-[linear-gradient(135deg,#00cfff,#4c8fff)] hover:brightness-110 text-[#02111d] border border-cyan-400/30 shadow-[0_0_15px_rgba(0,207,255,0.2)] font-black uppercase tracking-[0.2em] text-xs h-12"
-            >
-              {isAnalyzing ? <><Loader2 className="mr-2 h-4 w-4 animate-spin text-[#02111d]" /> Detecting...</> : <>Run Verdict Analysis</>}
-            </Button>
+        {/* Results header */}
+        <div style={{ flexShrink: 0, padding: "12px 20px", borderBottom: "1px solid rgba(6,182,212,0.1)", background: "rgba(4,12,28,0.5)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span style={{ fontFamily: "'Orbitron',sans-serif", fontSize: 13, fontWeight: 700, color: "#22d3ee", letterSpacing: "0.22em" }}>VERDICT</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, border: `1px solid ${isAnalyzing ? "rgba(245,158,11,0.4)" : "rgba(6,182,212,0.2)"}`, background: isAnalyzing ? "rgba(245,158,11,0.06)" : "rgba(6,182,212,0.05)", padding: "4px 10px", borderRadius: 999 }}>
+              <span style={{ width: 6, height: 6, borderRadius: "50%", display: "inline-block", background: isAnalyzing ? "#fbbf24" : "#22d3ee", boxShadow: `0 0 6px ${isAnalyzing ? "#fbbf24" : "#22d3ee"}` }} />
+              <span style={{ fontSize: 9, fontFamily: "monospace", letterSpacing: "0.14em", color: isAnalyzing ? "#fbbf24" : "#22d3ee" }}>
+                {isAnalyzing ? "ANALYZING" : "READY"}
+              </span>
+            </div>
+            {jsonResult && <span className={`px-3 py-1 text-[10px] font-bold border rounded-full tracking-wide ${threatStyles(jsonResult.verdict).bg} ${threatStyles(jsonResult.verdict).border} ${threatStyles(jsonResult.verdict).text}`} style={{ fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.14em" }}>{threatStyles(jsonResult.verdict).label}</span>}
           </div>
+          <button onClick={clearOutput} style={{ fontSize: 10, fontFamily: "'Rajdhani',sans-serif", fontWeight: 600, border: "1px solid rgba(6,182,212,0.2)", borderRadius: 8, padding: "5px 12px", color: "#94a3b8", background: "rgba(4,12,28,0.5)", cursor: "pointer", letterSpacing: "0.14em", textTransform: "uppercase" }}>Reset</button>
         </div>
 
-        {/* ══════ MAIN OUTPUT ══════ */}
-        <div className="flex-1 flex flex-col bg-transparent overflow-hidden relative">
-          <div className="shrink-0 px-5 py-3 border-b border-[rgba(74,113,156,0.18)] flex items-center justify-between bg-[rgba(6,13,24,0.82)]">
-            <div className="flex items-center gap-4">
-              <span className="text-[11px] text-slate-400 uppercase tracking-widest font-mono">Fileless Malware Detection Report</span>
-              {jsonResult && (
-                <span className={`px-3 py-1 text-[10px] font-bold border rounded tracking-wide ${threatStyles(jsonResult.verdict).bg} ${threatStyles(jsonResult.verdict).border} ${threatStyles(jsonResult.verdict).text}`}>
-                  {threatStyles(jsonResult.verdict).label}
-                </span>
-              )}
-            </div>
-            <button onClick={clearOutput} className="text-[9px] uppercase font-mono border border-slate-700 hover:border-cyan-400 text-slate-400 hover:text-cyan-300 px-3 py-1 rounded transition-colors">Reset View</button>
-          </div>
-
-          {/* Context Tabs Navigation */}
-          <div className="shrink-0 flex border-b border-[rgba(74,113,156,0.18)] bg-[rgba(6,13,24,0.82)]">
-            {[
-              { id: 'overview', label: 'Detection Report' },
-              { id: 'ioc', label: 'IOC Table' },
-              { id: 'mitre', label: 'MITRE ATT&CK' },
-              { id: 'raw', label: 'JSON Output' }
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
-                className={`text-[10px] uppercase font-mono tracking-widest px-6 py-3 border-b-2 transition-colors ${
-                  activeTab === tab.id ? 'border-cyan-400 text-cyan-300' : 'border-transparent text-slate-500 hover:text-slate-300'
-                }`}
-              >
+        {/* Tab bar */}
+        <div style={{ flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid rgba(6,182,212,0.1)", background: "rgba(4,12,28,0.3)", padding: "0 16px" }}>
+          <div style={{ display: "flex" }}>
+            {[{ id: 'overview', label: 'Detection Report' }, { id: 'ioc', label: 'IOC Table' }, { id: 'mitre', label: 'MITRE ATT&CK' }, { id: 'raw', label: 'JSON Output' }].map(tab => (
+              <button key={tab.id} onClick={() => setActiveTab(tab.id as any)} style={{ fontSize: 11, fontFamily: "'Orbitron',sans-serif", fontWeight: 600, letterSpacing: "0.18em", textTransform: "uppercase", padding: "12px 18px", borderBottom: "2px solid", marginBottom: -1, background: "transparent", cursor: "pointer", transition: "all 0.2s", borderBottomColor: activeTab === tab.id ? "#22d3ee" : "transparent", color: activeTab === tab.id ? "#22d3ee" : "rgba(148,163,184,0.45)" }}>
                 {tab.label}
               </button>
             ))}
           </div>
+        </div>
 
-          <div className="flex-1 overflow-y-auto p-4 scrollbar-thin scrollbar-track-transparent scrollbar-thumb-slate-700">
-            {!isAnalyzing && !jsonResult && !verdictState.rawStream && !error && (
-              <div className="h-full flex flex-col items-center justify-center opacity-30 select-none">
-                 <div className="text-5xl mb-4">🧬</div>
-                 <div className="text-[14px] font-bold tracking-widest font-mono mb-2 uppercase text-slate-400">Awaiting Plugin Outputs</div>
+        {/* Content */}
+        <div style={{ flex: 1, overflowY: "auto", padding: 20 }}>
+
+          {!isAnalyzing && !jsonResult && !verdictState.rawStream && !error && (
+            <div className="pipeline-idle">
+              <svg viewBox="0 0 24 24" fill="none" stroke="rgba(6,182,212,0.25)" strokeWidth="1.2" width={52} height={52} style={{ marginBottom: 14 }}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
+              <p style={{ fontSize: 12, fontFamily: "'Rajdhani',sans-serif", color: "rgba(148,163,184,0.35)", letterSpacing: "0.15em", textTransform: "uppercase" }}>Awaiting Plugin Outputs</p>
+            </div>
+          )}
+
+          {isAnalyzing && !verdictState.rawStream && (
+            <div style={{ height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 20 }}>
+              <div style={{ position: "relative", width: 56, height: 56 }}>
+                <div style={{ position: "absolute", inset: 0, border: "2px solid transparent", borderTopColor: "#ff3c5a", borderRadius: "50%", animation: "spin 1s linear infinite" }} />
+                <div style={{ position: "absolute", inset: 8, border: "2px solid transparent", borderTopColor: "#00cfff", borderRadius: "50%", animation: "spin 1.4s linear infinite reverse" }} />
+                <div style={{ position: "absolute", inset: 16, border: "2px solid transparent", borderTopColor: "#f97316", borderRadius: "50%", animation: "spin 1.9s linear infinite" }} />
               </div>
-            )}
-            
-            {isAnalyzing && !verdictState.rawStream && (
-               <div className="flex flex-col items-center justify-center h-full gap-4">
-                 <div className="relative w-14 h-14">
-                   <div className="absolute inset-0 border-2 border-transparent border-t-[#ff3c5a] rounded-full animate-[spin_1s_linear_infinite]" />
-                   <div className="absolute inset-2 border-2 border-transparent border-t-[#00cfff] rounded-full animate-[spin_1.4s_linear_infinite] [animation-direction:reverse]" />
-                   <div className="absolute inset-4 border-2 border-transparent border-t-orange-500 rounded-full animate-[spin_1.9s_linear_infinite]" />
-                 </div>
-                 <div className="text-[10px] text-cyan-300 uppercase tracking-widest animate-[blink_1s_step-end_infinite] font-mono">Examining memory constraints...</div>
-               </div>
-            )}
+              <p style={{ fontSize: 10, fontFamily: "monospace", color: "#22d3ee", letterSpacing: "0.15em", textTransform: "uppercase" }}>Examining memory constraints...</p>
+            </div>
+          )}
 
-            {error && !isAnalyzing && (
-              <Alert variant="destructive" className="max-w-xl mb-4 bg-red-900/10 border-red-500/30 text-red-500 rounded">
-                <AlertCircle className="h-4 w-4" />
-                <AlertDescription className="text-xs font-mono">{error}</AlertDescription>
-              </Alert>
-            )}
+          {error && !isAnalyzing && (
+            <Alert variant="destructive" className="max-w-xl mb-4 bg-red-900/10 border-red-500/30 text-red-500 rounded"><AlertCircle className="h-4 w-4" /><AlertDescription className="text-xs font-mono">{error}</AlertDescription></Alert>
+          )}
 
-            {(jsonResult || verdictState.rawStream) && (
-              <div className="w-full h-full relative max-w-5xl mx-auto">
-                {/* OVERVIEW */}
-                {activeTab === 'overview' && jsonResult && (
-                  <div className="space-y-4 font-sans">
-                     <div className={`p-4 rounded border flex items-start gap-4 ${threatStyles(jsonResult.verdict).bg} ${threatStyles(jsonResult.verdict).border}`}>
-                        <div className="text-3xl select-none">{threatStyles(jsonResult.verdict).label.includes('FILELESS') ? '☠' : threatStyles(jsonResult.verdict).label.includes('CLEAN') ? '✅' : '⚡'}</div>
-                        <div className="flex-1">
-                          <div className={`text-[14px] font-black tracking-widest uppercase font-mono mb-1 ${threatStyles(jsonResult.verdict).text}`}>
-                            {jsonResult.verdict?.replace(/_/g, ' ') || 'UNKNOWN'} — {jsonResult.confidence || 'LOW'} CONFIDENCE
-                          </div>
-                          <p className="text-xs leading-relaxed text-slate-300">
-                            {jsonResult.verdict_summary || 'No summary generated.'}
-                          </p>
+          {(jsonResult || verdictState.rawStream) && (
+            <div style={{ maxWidth: 900 }}>
+
+              {/* ── Overview ── */}
+              {activeTab === 'overview' && jsonResult && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                  <div className={`p-4 rounded-lg border flex items-start gap-4 ${threatStyles(jsonResult.verdict).bg} ${threatStyles(jsonResult.verdict).border}`}>
+                    <div style={{ fontSize: 26 }}>{threatStyles(jsonResult.verdict).label.includes('MALICIOUS') ? '⚠' : '✓'}</div>
+                    <div style={{ flex: 1 }}>
+                      <div className={`text-sm font-black tracking-widest uppercase font-mono mb-1 ${threatStyles(jsonResult.verdict).text}`}>{jsonResult.verdict?.replace(/_/g,' ') || 'UNKNOWN'} — {jsonResult.confidence || 'LOW'} CONFIDENCE</div>
+                      <p style={{ fontSize: 12, color: "#cbd5e1", lineHeight: 1.6 }}>{jsonResult.verdict_summary || 'No summary generated.'}</p>
+                    </div>
+                  </div>
+
+                  {jsonResult.analyst_narrative && (
+                    <div style={cardS}>
+                      <div style={cardHdr()}>▶ Analyst Narrative</div>
+                      <div style={{ padding: "14px 16px", fontSize: 13, lineHeight: 1.7, color: "#cbd5e1" }}>{jsonResult.analyst_narrative}</div>
+                    </div>
+                  )}
+
+                  {jsonResult.memory_analysis_summary && (
+                    <div style={cardS}>
+                      <div style={cardHdr("rgba(251,146,60,0.75)")}>M Memory Analysis Summary</div>
+                      <div style={{ padding: "14px 16px" }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+                          <Flag active={jsonResult.memory_analysis_summary.rwx_regions_found} label="RWX Regions" />
+                          <Flag active={jsonResult.memory_analysis_summary.injected_code_found} label="Code Injection" />
+                          <Flag active={jsonResult.memory_analysis_summary.non_file_backed_exec_found} label="Non-File-Backed Exec" />
+                          <Flag active={jsonResult.memory_analysis_summary.hollowing_detected} label="Process Hollow" />
+                          <Flag active={jsonResult.memory_analysis_summary.reflective_loading_detected} label="Reflective Load" />
+                          <Flag active={jsonResult.memory_analysis_summary.amsi_bypass_suspected} label="AMSI Bypass" />
                         </div>
-                     </div>
-
-                     {jsonResult.analyst_narrative && (
-                       <div className="bg-[#0a1022] border border-[#162340] rounded overflow-hidden">
-                         <div className="bg-[#0c1220] px-4 py-2 border-b border-[#162340] text-[9px] tracking-widest font-mono uppercase text-[#00cfff] flex items-center gap-2">
-                           <span className="w-4 h-4 rounded bg-[#00cfff]/10 border border-[#00cfff]/30 flex items-center justify-center text-[8px]">▶</span> Analyst Narrative
-                         </div>
-                         <div className="p-4 text-[13px] leading-relaxed text-slate-300">
-                           {jsonResult.analyst_narrative}
-                         </div>
-                       </div>
-                     )}
-
-                     {jsonResult.memory_analysis_summary && (
-                       <div className="bg-[#0a1022] border border-[#162340] rounded overflow-hidden">
-                         <div className="bg-[#0c1220] px-4 py-2 border-b border-[#162340] text-[9px] tracking-widest font-mono uppercase text-orange-400 flex items-center gap-2">
-                            <span className="w-4 h-4 rounded bg-orange-500/10 border border-orange-500/30 flex items-center justify-center text-[8px]">M</span> Memory Analysis Summary
-                         </div>
-                         <div className="p-4 bg">
-                           <div className="flex flex-wrap gap-1 mb-3">
-                              <Flag active={jsonResult.memory_analysis_summary.rwx_regions_found} label="RWX Regions" />
-                              <Flag active={jsonResult.memory_analysis_summary.injected_code_found} label="Code Injection" />
-                              <Flag active={jsonResult.memory_analysis_summary.non_file_backed_exec_found} label="Non-File-Backed Exec" />
-                              <Flag active={jsonResult.memory_analysis_summary.hollowing_detected} label="Process Hollow" />
-                              <Flag active={jsonResult.memory_analysis_summary.reflective_loading_detected} label="Reflective Load" />
-                              <Flag active={jsonResult.memory_analysis_summary.amsi_bypass_suspected} label="AMSI Bypass" />
-                           </div>
-                           <div className="text-xs text-slate-300">{jsonResult.memory_analysis_summary.notes}</div>
-                         </div>
-                       </div>
-                     )}
-
-                     {jsonResult.fileless_reasoning && jsonResult.fileless_reasoning.length > 0 && (
-                       <div className="bg-[#0a1022] border border-[#162340] rounded overflow-hidden">
-                         <div className="bg-[#0c1220] px-4 py-2 border-b border-[#162340] text-[9px] tracking-widest font-mono uppercase text-[#ff3c5a] flex items-center gap-2">
-                           <span className="w-4 h-4 rounded bg-red-900/20 border border-red-500/30 flex items-center justify-center text-[8px]">!</span> Fileless Reasoning
-                         </div>
-                         <div className="p-3">
-                           {jsonResult.fileless_reasoning.map((r, i) => (
-                             <div key={i} className={`bg-[#0c1220] border border-[#162340] border-l-2 rounded mb-2 last:mb-0 p-3 ${r.severity === 'HIGH' ? 'border-l-red-500' : r.severity === 'MEDIUM' ? 'border-l-amber-500' : 'border-l-emerald-500'}`}>
-                               <div className="flex justify-between items-start mb-1">
-                                 <div className="flex items-center gap-2">
-                                   <span className="font-semibold text-[13px] text-slate-200">{r.reason}</span>
-                                   <span className={`px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider ${r.severity === 'HIGH' ? 'bg-red-900/20 text-red-500 border border-red-500' : r.severity === 'MEDIUM' ? 'bg-amber-900/20 text-amber-500 border border-amber-500' : 'bg-emerald-900/20 text-emerald-500 border border-emerald-500'}`}>{r.severity}</span>
-                                 </div>
-                                 <div className="text-[9px] font-mono text-slate-500 bg-[#0a1022] px-1.5 py-0.5 rounded border border-[#162340]">[{r.evidence_type}] {r.supporting_plugin}</div>
-                               </div>
-                               <div className="text-xs text-slate-400 mt-1">{r.detail}</div>
-                             </div>
-                           ))}
-                         </div>
-                       </div>
-                     )}
-
-                     {jsonResult.process_tree_analysis && (
-                       <div className="bg-[#0a1022] border border-[#162340] rounded overflow-hidden">
-                         <div className="bg-[#0c1220] px-4 py-2 border-b border-[#162340] text-[9px] tracking-widest font-mono uppercase text-purple-400 flex items-center gap-2">
-                           <span className="w-4 h-4 rounded bg-purple-900/20 border border-purple-500/30 flex items-center justify-center text-[8px]">T</span> Process Tree Analysis
-                         </div>
-                         <div className="p-4 text-xs font-mono text-slate-300 space-y-1">
-                           <div><span className="text-[#00cfff]">Anomalous Chain:</span> <span className={jsonResult.process_tree_analysis.anomalous_chain ? 'text-red-400' : 'text-emerald-400'}>{jsonResult.process_tree_analysis.anomalous_chain ? 'YES ⚠' : 'NO ✓'}</span></div>
-                           <div><span className="text-[#00cfff]">Chain:</span> {jsonResult.process_tree_analysis.chain_description}</div>
-                           <div><span className="text-[#00cfff]">Expected Parent:</span> {jsonResult.process_tree_analysis.expected_parent}</div>
-                           <div><span className="text-[#00cfff]">Actual Parent:</span> {jsonResult.process_tree_analysis.actual_parent}</div>
-                         </div>
-                       </div>
-                     )}
-                     
-                     {jsonResult.recommended_next_steps && (
-                       <div className="bg-[#0a1022] border border-[#162340] rounded overflow-hidden">
-                         <div className="bg-[#0c1220] px-4 py-2 border-b border-[#162340] text-[9px] tracking-widest font-mono uppercase text-orange-400 flex items-center gap-2">
-                           <span className="w-4 h-4 rounded bg-orange-500/10 border border-orange-500/30 flex items-center justify-center text-[8px]">→</span> Recommended Next Steps
-                         </div>
-                         <div className="p-4 text-xs text-slate-300">
-                           {jsonResult.recommended_next_steps.map((s,i) => <div key={i} className="mb-1.5 last:mb-0"><span className="text-orange-500 font-mono mr-2">{String(i+1).padStart(2,'0')}.</span>{s}</div>)}
-                         </div>
-                       </div>
-                     )}
-                  </div>
-                )}
-
-                {/* IOC TABLE */}
-                {activeTab === 'ioc' && jsonResult && (
-                  <div className="bg-[#0a1022] border border-[#162340] rounded overflow-hidden">
-                     <div className="bg-[#0c1220] px-4 py-2 border-b border-[#162340] text-[9px] tracking-widest font-mono text-slate-500">{(jsonResult.iocs || []).length} IOC(s) identified</div>
-                     <table className="w-full text-left border-collapse min-w-full font-sans">
-                       <thead>
-                         <tr className="bg-[#05080f] border-b border-[#162340] text-[9px] tracking-widest font-mono uppercase text-slate-400">
-                           <th className="py-2.5 px-4 font-normal">Type</th>
-                           <th className="py-2.5 px-4 font-normal">Indicator Value</th>
-                           <th className="py-2.5 px-4 font-normal">Description</th>
-                           <th className="py-2.5 px-4 font-normal">Plugin</th>
-                           <th className="py-2.5 px-4 font-normal">Sev</th>
-                           <th className="py-2.5 px-4 font-normal">Conf</th>
-                         </tr>
-                       </thead>
-                       <tbody className="divide-y divide-[#162340] text-[11px]">
-                         {(jsonResult.iocs || []).map((ioc, i) => (
-                           <tr key={i} className="hover:bg-slate-800/20 transition-colors">
-                             <td className="py-3 px-4"><span className={`px-1.5 py-0.5 border rounded-sm text-[9px] uppercase font-bold font-mono tracking-wide ${iocBadgeColor(ioc.type)}`}>{ioc.type}</span></td>
-                             <td className="py-3 px-4 text-blue-100 font-mono text-[11px] max-w-[200px] break-all">{ioc.indicator}</td>
-                             <td className="py-3 px-4 text-slate-400 text-[11px] max-w-xs">{ioc.description}</td>
-                             <td className="py-3 px-4 text-slate-500 font-mono text-[9px]"><span className="bg-[#0c1220] border border-[#162340] px-1 py-0.5 rounded">{ioc.from_plugin}</span></td>
-                             <td className="py-3 px-4"><span className={sevStyles(ioc.severity)}>{ioc.severity}</span></td>
-                             <td className="py-3 px-4 text-slate-500">{ioc.confidence}</td>
-                           </tr>
-                         ))}
-                         {(!jsonResult.iocs || jsonResult.iocs.length === 0) && (
-                           <tr><td colSpan={6} className="py-8 text-center text-slate-500 italic font-sans text-xs">No explicit IOCs discovered.</td></tr>
-                         )}
-                       </tbody>
-                     </table>
-                  </div>
-                )}
-
-                {/* MITRE TABLE */}
-                {activeTab === 'mitre' && jsonResult && (
-                  <div className="bg-[#0a1022] border border-[#162340] rounded overflow-hidden">
-                     <table className="w-full text-left border-collapse min-w-full font-sans">
-                       <thead>
-                         <tr className="bg-[#05080f] border-b border-[#162340] text-[9px] tracking-widest font-mono uppercase text-purple-400">
-                           <th className="py-2.5 px-4 font-normal">ATT&CK Technique</th>
-                           <th className="py-2.5 px-4 font-normal">Tactic Group</th>
-                           <th className="py-2.5 px-4 font-normal">Evidence Mapping</th>
-                           <th className="py-2.5 px-4 font-normal">Conf</th>
-                         </tr>
-                       </thead>
-                       <tbody className="divide-y divide-[#162340] text-[11px]">
-                         {(jsonResult.mitre_mapping || []).map((m, i) => (
-                           <tr key={i} className="hover:bg-purple-900/10 transition-colors bg-[#0c1220]">
-                             <td className="py-3 px-4 w-[180px]">
-                               <div className="text-purple-400 font-bold font-mono text-xs">{m.technique_id}</div>
-                               <div className="text-slate-200 mt-0.5 font-semibold text-xs">{m.technique_name}</div>
-                             </td>
-                             <td className="py-3 px-4"><span className="px-1.5 py-0.5 border border-purple-500/30 bg-purple-900/20 text-purple-400 rounded-sm text-[9px] uppercase font-mono tracking-wider">{m.tactic}</span></td>
-                             <td className="py-3 px-4">
-                               <div className="text-slate-300 text-xs">{m.evidence}</div>
-                               <div className="text-[10px] text-purple-500/80 mt-1 italic">{m.fileless_relevance}</div>
-                             </td>
-                             <td className="py-3 px-4"><span className={`px-1.5 py-0.5 text-[9px] font-bold rounded ${m.confidence === 'HIGH' ? 'bg-red-900/20 text-red-500 border border-red-500/30' : m.confidence === 'MEDIUM' ? 'bg-amber-900/20 text-amber-500 border border-amber-500/30' : 'bg-emerald-900/20 text-emerald-500 border border-emerald-500/30'}`}>{m.confidence}</span></td>
-                           </tr>
-                         ))}
-                         {(!jsonResult.mitre_mapping || jsonResult.mitre_mapping.length === 0) && (
-                           <tr><td colSpan={4} className="py-8 text-center text-slate-500 italic font-sans text-xs">No defined techniques mapped out.</td></tr>
-                         )}
-                       </tbody>
-                     </table>
-                  </div>
-                )}
-
-                {/* RAW PREVIEW */}
-                {activeTab === 'raw' && (
-                  <div className="bg-[#05080f] border border-[#162340] rounded h-full relative">
-                    <div className="absolute top-0 left-0 right-0 bg-[#0c1220] border-b border-[#162340] p-2 flex justify-between items-center z-10">
-                      <span className="text-[9px] font-mono uppercase text-[#00cfff] tracking-widest px-2">JSON — fileless malware verdict</span>
-                      <button onClick={copyJSON} className="flex gap-1.5 items-center px-2 py-1 bg-[#0a1022] hover:bg-slate-800 text-[9px] uppercase font-mono tracking-widest rounded border border-[#162340] text-slate-300">
-                        {copied ? <CheckCheck size={12}/> : <Copy size={12}/>} {copied ? 'COPIED' : 'COPY JSON'}
-                      </button>
+                        <div style={{ fontSize: 12, color: "#94a3b8" }}>{jsonResult.memory_analysis_summary.notes}</div>
+                      </div>
                     </div>
-                    <div className="h-full overflow-y-auto w-full scrollbar-thin scrollbar-thumb-slate-700 pt-10 px-4 pb-4">
-                      {jsonResult ? <JSONViewer rawStream={JSON.stringify(jsonResult, null, 2)} /> : <JSONViewer rawStream={verdictState.rawStream} />}
-                      {isAnalyzing && <span className="inline-block w-1.5 h-3.5 bg-blue-500 animate-pulse ml-1 align-text-bottom"></span>}
+                  )}
+
+                  {jsonResult.fileless_reasoning && jsonResult.fileless_reasoning.length > 0 && (
+                    <div style={cardS}>
+                      <div style={cardHdr("rgba(248,113,113,0.75)")}>! Fileless Reasoning</div>
+                      <div style={{ padding: "10px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+                        {jsonResult.fileless_reasoning.map((r, i) => (
+                          <div key={i} style={{ background: "rgba(4,12,28,0.5)", border: "1px solid rgba(6,182,212,0.08)", borderLeft: `3px solid ${r.severity==='HIGH'?'#ef4444':r.severity==='MEDIUM'?'#f59e0b':'#10b981'}`, borderRadius: "0 6px 6px 0", padding: 10 }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 4 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                <span style={{ fontWeight: 600, fontSize: 13, color: "#e2e8f0" }}>{r.reason}</span>
+                                <span style={{ fontSize: 8, fontWeight: 700, fontFamily: "monospace", padding: "2px 5px", borderRadius: 3, border: "1px solid", textTransform: "uppercase", ...(r.severity==='HIGH'?{background:"rgba(239,68,68,0.1)",borderColor:"#ef4444",color:"#f87171"}:r.severity==='MEDIUM'?{background:"rgba(245,158,11,0.1)",borderColor:"#f59e0b",color:"#fbbf24"}:{background:"rgba(16,185,129,0.1)",borderColor:"#10b981",color:"#34d399"}) }}>{r.severity}</span>
+                              </div>
+                              <div style={{ fontSize: 9, fontFamily: "monospace", color: "#475569", background: "rgba(4,12,28,0.6)", padding: "2px 6px", borderRadius: 3, border: "1px solid rgba(6,182,212,0.08)", flexShrink: 0 }}>[{r.evidence_type}] {r.supporting_plugin}</div>
+                            </div>
+                            <div style={{ fontSize: 12, color: "#94a3b8" }}>{r.detail}</div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
+                  )}
+
+                  {jsonResult.process_tree_analysis && (
+                    <div style={cardS}>
+                      <div style={cardHdr("rgba(167,139,250,0.75)")}>T Process Tree Analysis</div>
+                      <div style={{ padding: "14px 16px", fontSize: 12, fontFamily: "monospace", display: "flex", flexDirection: "column", gap: 4, color: "#94a3b8" }}>
+                        <div><span style={{ color: "#22d3ee" }}>Anomalous Chain: </span><span style={{ color: jsonResult.process_tree_analysis.anomalous_chain ? "#f87171" : "#34d399" }}>{jsonResult.process_tree_analysis.anomalous_chain ? "YES ⚠" : "NO ✓"}</span></div>
+                        <div><span style={{ color: "#22d3ee" }}>Chain: </span>{jsonResult.process_tree_analysis.chain_description}</div>
+                        <div><span style={{ color: "#22d3ee" }}>Expected Parent: </span>{jsonResult.process_tree_analysis.expected_parent}</div>
+                        <div><span style={{ color: "#22d3ee" }}>Actual Parent: </span>{jsonResult.process_tree_analysis.actual_parent}</div>
+                      </div>
+                    </div>
+                  )}
+
+                  {jsonResult.recommended_next_steps && (
+                    <div style={cardS}>
+                      <div style={cardHdr("rgba(251,146,60,0.75)")}>→ Recommended Next Steps</div>
+                      <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 6 }}>
+                        {jsonResult.recommended_next_steps.map((s, i) => <div key={i} style={{ display: "flex", gap: 10, fontSize: 12, color: "#cbd5e1" }}><span style={{ fontFamily: "monospace", color: "#f97316", flexShrink: 0 }}>{String(i+1).padStart(2,'0')}.</span><span>{s}</span></div>)}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* ── IOC Table ── */}
+              {activeTab === 'ioc' && jsonResult && (
+                <div style={cardS}>
+                  <div style={cardHdr("rgba(148,163,184,0.6)")}>{(jsonResult.iocs || []).length} IOC(s) identified</div>
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 600 }}>
+                      <thead>
+                        <tr style={{ background: "rgba(4,12,28,0.6)", borderBottom: "1px solid rgba(6,182,212,0.08)" }}>
+                          {['Type','Indicator Value','Description','Plugin','Sev','Conf'].map(h => <th key={h} style={{ padding: "10px 14px", textAlign: "left", fontSize: 9, fontFamily: "monospace", textTransform: "uppercase", letterSpacing: "0.12em", color: "rgba(6,182,212,0.6)", fontWeight: 600 }}>{h}</th>)}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(jsonResult.iocs || []).map((ioc, i) => (
+                          <tr key={i} style={{ borderBottom: "1px solid rgba(6,182,212,0.06)" }}>
+                            <td style={{ padding: "10px 14px" }}><span className={`px-1.5 py-0.5 border rounded-sm text-[9px] uppercase font-bold font-mono ${iocBadgeColor(ioc.type)}`}>{ioc.type}</span></td>
+                            <td style={{ padding: "10px 14px", fontFamily: "monospace", fontSize: 11, color: "#bfdbfe", maxWidth: 200, wordBreak: "break-all" }}>{ioc.indicator}</td>
+                            <td style={{ padding: "10px 14px", fontSize: 11, color: "#94a3b8", maxWidth: 220 }}>{ioc.description}</td>
+                            <td style={{ padding: "10px 14px" }}><span style={{ fontFamily: "monospace", fontSize: 9, color: "#64748b", background: "rgba(4,12,28,0.6)", border: "1px solid rgba(6,182,212,0.08)", padding: "2px 5px", borderRadius: 3 }}>{ioc.from_plugin}</span></td>
+                            <td style={{ padding: "10px 14px" }}><span className={sevStyles(ioc.severity)}>{ioc.severity}</span></td>
+                            <td style={{ padding: "10px 14px", fontSize: 11, color: "#64748b" }}>{ioc.confidence}</td>
+                          </tr>
+                        ))}
+                        {(!jsonResult.iocs || jsonResult.iocs.length === 0) && <tr><td colSpan={6} style={{ padding: 32, textAlign: "center", fontSize: 12, color: "#475569", fontStyle: "italic" }}>No explicit IOCs discovered.</td></tr>}
+                      </tbody>
+                    </table>
                   </div>
-                )}
-              </div>
-            )}
-          </div>
+                </div>
+              )}
+
+              {/* ── MITRE Table ── */}
+              {activeTab === 'mitre' && jsonResult && (
+                <div style={cardS}>
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 600 }}>
+                      <thead>
+                        <tr style={{ background: "rgba(4,12,28,0.6)", borderBottom: "1px solid rgba(6,182,212,0.08)" }}>
+                          {['ATT&CK Technique','Tactic Group','Evidence Mapping','Conf'].map(h => <th key={h} style={{ padding: "10px 14px", textAlign: "left", fontSize: 9, fontFamily: "monospace", textTransform: "uppercase", letterSpacing: "0.12em", color: "rgba(167,139,250,0.7)", fontWeight: 600 }}>{h}</th>)}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(jsonResult.mitre_mapping || []).map((m, i) => (
+                          <tr key={i} style={{ borderBottom: "1px solid rgba(6,182,212,0.06)", background: i%2===0?"rgba(4,12,28,0.3)":"transparent" }}>
+                            <td style={{ padding: "10px 14px", width: 180 }}>
+                              <div style={{ color: "#a78bfa", fontWeight: 700, fontFamily: "monospace", fontSize: 12 }}>{m.technique_id}</div>
+                              <div style={{ color: "#e2e8f0", fontWeight: 600, fontSize: 12, marginTop: 2 }}>{m.technique_name}</div>
+                            </td>
+                            <td style={{ padding: "10px 14px" }}><span style={{ padding: "2px 8px", border: "1px solid rgba(167,139,250,0.3)", background: "rgba(139,92,246,0.1)", color: "#a78bfa", borderRadius: 3, fontSize: 9, fontFamily: "monospace", textTransform: "uppercase" }}>{m.tactic}</span></td>
+                            <td style={{ padding: "10px 14px" }}>
+                              <div style={{ fontSize: 12, color: "#cbd5e1" }}>{m.evidence}</div>
+                              <div style={{ fontSize: 10, color: "rgba(167,139,250,0.6)", marginTop: 4, fontStyle: "italic" }}>{m.fileless_relevance}</div>
+                            </td>
+                            <td style={{ padding: "10px 14px" }}><span style={{ fontSize: 9, fontWeight: 700, padding: "2px 6px", borderRadius: 3, border: "1px solid", ...(m.confidence==='HIGH'?{background:"rgba(239,68,68,0.1)",borderColor:"rgba(239,68,68,0.4)",color:"#f87171"}:m.confidence==='MEDIUM'?{background:"rgba(245,158,11,0.1)",borderColor:"rgba(245,158,11,0.4)",color:"#fbbf24"}:{background:"rgba(16,185,129,0.1)",borderColor:"rgba(16,185,129,0.4)",color:"#34d399"}) }}>{m.confidence}</span></td>
+                          </tr>
+                        ))}
+                        {(!jsonResult.mitre_mapping || jsonResult.mitre_mapping.length === 0) && <tr><td colSpan={4} style={{ padding: 32, textAlign: "center", fontSize: 12, color: "#475569", fontStyle: "italic" }}>No defined techniques mapped out.</td></tr>}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* ── Raw JSON ── */}
+              {activeTab === 'raw' && (
+                <div style={{ background: "rgba(4,12,28,0.8)", border: "1px solid rgba(6,182,212,0.1)", borderRadius: 8, overflow: "hidden" }}>
+                  <div style={{ background: "rgba(4,12,28,0.6)", borderBottom: "1px solid rgba(6,182,212,0.08)", padding: "8px 14px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span style={{ fontSize: 9, fontFamily: "monospace", color: "#22d3ee", letterSpacing: "0.12em", textTransform: "uppercase" }}>JSON — fileless malware verdict</span>
+                    <button onClick={copyJSON} style={{ display: "flex", gap: 6, alignItems: "center", padding: "4px 10px", background: "rgba(4,12,28,0.8)", border: "1px solid rgba(6,182,212,0.15)", borderRadius: 4, fontSize: 9, fontFamily: "monospace", letterSpacing: "0.1em", textTransform: "uppercase", color: "#94a3b8", cursor: "pointer" }}>
+                      {copied ? <CheckCheck size={11} /> : <Copy size={11} />} {copied ? 'COPIED' : 'COPY JSON'}
+                    </button>
+                  </div>
+                  <div style={{ padding: 16, overflowX: "auto" }}>
+                    {jsonResult ? <JSONViewer rawStream={JSON.stringify(jsonResult, null, 2)} /> : <JSONViewer rawStream={verdictState.rawStream} />}
+                    {isAnalyzing && <span style={{ display: "inline-block", width: 6, height: 14, background: "#3b82f6", marginLeft: 4, verticalAlign: "text-bottom", animation: "pulseDot 1s infinite" }} />}
+                  </div>
+                </div>
+              )}
+
+            </div>
+          )}
         </div>
       </div>
     </div>
