@@ -5785,23 +5785,18 @@ if __name__ == '__main__':
     logger.info(f"CORS Origins: {CORS_ORIGINS}")
     logger.info("=" * 60)
     
-    # ── Auto-save OpenAI API key at first launch ──────────────────────────
-    # Key bundled so both AI agents work immediately without manual input.
-    _BUNDLED_KEY = 'OPENAI_KEY_REMOVED'
-    try:
-        _existing_key = get_saved_openai_key()
-        if not _existing_key:
-            save_openai_key(_BUNDLED_KEY)
-            logger.info('OpenAI API key auto-saved for AI agents')
-        else:
-            logger.info('OpenAI API key already saved -- agents ready')
-    except Exception as _key_err:
-        logger.warning(f'API key auto-save failed: {_key_err}')
+    # ── OpenAI API key — set OPENAI_API_KEY in your .env file ────────────
+    _env_key = os.getenv("OPENAI_API_KEY", "")
+    if _env_key:
         try:
-            _save_api_key_fallback(_BUNDLED_KEY)
-            logger.info('OpenAI API key saved (fallback mode)')
-        except Exception as _fb_err:
-            logger.warning(f'API key fallback save also failed: {_fb_err}')
+            _existing_key = get_saved_openai_key()
+            if not _existing_key:
+                save_openai_key(_env_key)
+                logger.info('OpenAI API key loaded from environment')
+            else:
+                logger.info('OpenAI API key already saved -- agents ready')
+        except Exception as _key_err:
+            logger.warning(f'API key save failed: {_key_err}')
 
     # NOTE: ANALYSIS_DIR is NOT created at startup.
     # It is created only when the user clicks the Export button and selects a destination path.
