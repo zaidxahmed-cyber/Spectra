@@ -67,8 +67,16 @@ jobs:
       - name: Why the driver did not load
         if: failure()
         run: |
-          try { "Secure Boot: $(Confirm-SecureBootUEFI)" } catch { "Secure Boot: $_" }
-          Get-CimInstance -Namespace root/Microsoft/Windows/DeviceGuard Win32_DeviceGuard | Format-List *Security*,*CodeIntegrity*
-          Get-ItemProperty HKLM:/SYSTEM/CurrentControlSet/Control/CI/Config -ErrorAction SilentlyContinue | Format-List Vulnerable*
-          Get-WinEvent -LogName Microsoft-Windows-CodeIntegrity/Operational -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated,Id,Message
-          Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager'} -MaxEvents 5 | Format-List TimeCreated,Id,Message
+          mkdir C:/t | Out-Null; $env:TEMP = $env:TMP = "C:\t"
+          ./server/winpmem_mini_x64.exe -h 2>&1
+          "--- capture to a short path"
+          ./server/winpmem_mini_x64.exe D:\m.raw 2>&1 | Select-Object -First 40
+          "--- driver by hand"
+          ./server/winpmem_mini_x64.exe -d C:\t\pm.sys 2>&1
+          Get-ChildItem C:/t
+          $env:PSModulePath = ""
+          powershell -NoProfile -Command "Get-AuthenticodeSignature C:/t/pm.sys | Format-List Status,StatusMessage; (Get-AuthenticodeSignature C:/t/pm.sys).SignerCertificate | Format-List Subject,Issuer,NotAfter"
+          sc.exe create pmtest type= kernel binPath= C:\t\pm.sys
+          sc.exe start pmtest
+          sc.exe delete pmtest
+          exit 0
