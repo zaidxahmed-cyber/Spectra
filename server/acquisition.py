@@ -172,5 +172,6 @@ def capture_ram(image: Path, progress: Callable[[int], None] = lambda written: N
         image.unlink(missing_ok=True)
         raise AcquisitionError(f"{tool_label(tool)} wrote {size / 1024 ** 2:.0f} MB, which is not a complete image (exit code "
                                f"{running.returncode}). Allow the administrator prompt, or start SPECTRA as administrator. "
+                               "Restart Windows before the next try, because a failed capture can leave the driver loaded. "
                                "Antivirus can also block the driver." + (f" The tool said: {said}" if said else ""))
     return {**info, "size": size}

@@ -51,39 +51,3 @@ jobs:
           name: spectra-exe
           path: dist/spectra.exe
           retention-days: 14
-
-  ram:
-    runs-on: windows-2022
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        method: ["0", "1", "2", "open"]
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          mkdir C:/t | Out-Null
-          if ("${{ matrix.method }}" -eq "open") {
-            ./server/winpmem_mini_x64.exe -d C:\t\pm.sys
-            sc.exe create pmtest type= kernel binPath= C:\t\pm.sys
-            sc.exe start pmtest
-            '
-          import ctypes
-          from ctypes import wintypes
-          k = ctypes.WinDLL("kernel32", use_last_error=True)
-          k.CreateFileW.restype = wintypes.HANDLE
-          k.QueryDosDeviceW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
-          names = ctypes.create_unicode_buffer(65536)
-          n = k.QueryDosDeviceW(None, names, 65536)
-          print([x for x in names[:n].split("\0") if "mem" in x.lower() or "bina" in x.lower()])
-          for access in (0x80000000, 0xC0000000):
-              h = k.CreateFileW("\\\\.\\pmem", access, 3, None, 3, 0x80, None)
-              print(hex(access), h, ctypes.get_last_error())
-            ' | Set-Content C:/t/open.py
-            python C:/t/open.py
-          } else {
-            ./server/winpmem_mini_x64.exe -${{ matrix.method }} D:\m.raw 2>&1 | Select-Object -First 40
-            "exit $LASTEXITCODE"
-            Get-ChildItem D:\m.raw
-          }
-          exit 0

@@ -54,7 +54,13 @@ All tests run on Linux and, through GitHub Actions (`.github/workflows/windows.y
 
 ## Not tested anywhere yet
 
-RAM capture with WinPmem, a real language model, real malware, and the proposed benign commands in `eval/benign_candidates.csv`. The memory plugins were tested on RAM images of clean Windows 10 and Windows XP.
+A real language model, real malware, and the proposed benign commands in `eval/benign_candidates.csv`. The memory plugins were tested on RAM images of clean Windows 10 and Windows XP.
+
+## RAM capture does not work on every machine
+
+On GitHub's Windows Server 2022 machine the included WinPmem 2.0.1 loads its driver, then stops with exit code 1 and an empty file. All three of its read methods do the same. The cause is not known. That machine has virtualization-based security switched on. SPECTRA reports the failure and uses the live checks.
+
+Before the evaluation, start the VM's terminal as administrator and run `python tests/try_ram.py C:/ram/memory.raw`. It uses a harmless process. If it does not end with "All checks read the RAM image", solve that first, because the paper's memory claims depend on it.
 
 ## Out of date in the FYP report
 

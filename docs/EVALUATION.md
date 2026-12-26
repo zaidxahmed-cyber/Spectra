@@ -15,6 +15,12 @@ pip install -r requirements.txt
 python tools/spectra_eval.py doctor
 ```
 
+In the VM, as administrator, also check that a RAM image can be captured and read. It uses a harmless process and needs internet once for the Windows symbols:
+
+```
+python tests/try_ram.py C:/ram/memory.raw
+```
+
 Fix every `[MISSING]` line. In the VM, open the terminal as administrator, turn Defender off as you did before, and take a clean snapshot.
 
 Copy `eval/manifest_template.csv` to `eval/manifest.csv` and fill in one row per sample. Columns that matter most:
