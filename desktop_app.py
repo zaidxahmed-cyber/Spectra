@@ -12,6 +12,12 @@ if len(sys.argv) > 1 and sys.argv[1] == "--vol":
     from volatility3.cli import main as volatility_main
     sys.argv = ["vol"] + sys.argv[2:]
     sys.exit(volatility_main())
+if len(sys.argv) > 1 and sys.argv[1] == "--ram":
+    # Started with administrator rights to copy the RAM. The last argument is a file for its messages.
+    from server import pmem
+    with open(sys.argv[4], "w", encoding="utf-8") as said:
+        sys.stdout = sys.stderr = said
+        sys.exit(pmem.main(sys.argv[2:4]))
 
 for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, "reconfigure"):

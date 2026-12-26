@@ -4,17 +4,17 @@ runner both use this file.
 
 Process dump: ProcDump, then the MiniDumpWriteDump API, then comsvcs.dll. The
 first that works wins, and the record says which one it was.
-RAM image: WinPmem, or Magnet RAM Capture if WinPmem is not there.
+RAM image: the WinPmem driver with the reader in pmem.py, or Magnet RAM Capture if WinPmem is not there.
 """
 
 import ctypes
 import os
 import shutil
 import subprocess
-import tempfile
+import sys
 import time
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import psutil
 
@@ -121,17 +121,24 @@ def tool_label(tool: Path) -> str:
     return "WinPmem" if tool.name.lower().startswith("winpmem") else "Magnet RAM Capture"
 
 
-def _start(tool: Path, image: Path, log: BinaryIO) -> subprocess.Popen:
-    arguments = [str(image)] if tool_label(tool) == "WinPmem" else ["/accepteula", "/silent", "/go", str(image)]
-    if is_admin():
-        command, env = [str(tool)] + arguments, None
-    else:
+def _capture_command(tool: Path, image: Path, log: Path) -> List[str]:
+    if tool_label(tool) != "WinPmem":
+        return [str(tool), "/accepteula", "/silent", "/go", str(image)]
+    # SPECTRA's own reader for the WinPmem driver, see pmem.py.
+    start = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(config.PROJECT_FILES / "desktop_app.py")]
+    return start + ["--ram", str(tool), str(image), str(log)]
+
+
+def _start(command: List[str]) -> subprocess.Popen:
+    env = None
+    if not is_admin():
         # Windows asks the user for permission. The values go in through the environment, never into the script.
-        env = {**os.environ, "SPECTRA_TOOL": str(tool), "SPECTRA_ARGS": subprocess.list2cmdline(arguments)}
+        env = {**os.environ, "SPECTRA_TOOL": command[0], "SPECTRA_ARGS": subprocess.list2cmdline(command[1:])}
         command = ["powershell", "-NoProfile", "-Command",
-                   "$p = Start-Process -FilePath $env:SPECTRA_TOOL -ArgumentList $env:SPECTRA_ARGS "
-                   "-Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"]
-    return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, creationflags=_NO_WINDOW)
+                   "try { $p = Start-Process -FilePath $env:SPECTRA_TOOL -ArgumentList $env:SPECTRA_ARGS "
+                   "-Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode } catch { exit 1223 }"]
+    return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            env=env, creationflags=_NO_WINDOW)
 
 
 def check_ram_capture(folder: Path) -> Path:
@@ -156,23 +163,22 @@ def capture_ram(image: Path, progress: Callable[[int], None] = lambda written: N
     tool = check_ram_capture(image.parent)
     info: Dict[str, Any] = {"path": str(image), "tool": tool.name, "started_at": now_iso(), "started_at_epoch": time.time()}
     clock = time.perf_counter()
-    with tempfile.TemporaryFile() as log:
-        running = _start(tool, image, log)
-        while running.poll() is None:
-            if time.perf_counter() - clock > RAM_TIMEOUT_S:
-                running.kill()
-                raise AcquisitionError("The RAM capture did not finish in one hour and was stopped.")
-            time.sleep(1)
-            progress(image.stat().st_size if image.exists() else 0)
-        log.seek(0)
-        said = " ".join(log.read().decode("utf-8", errors="replace").split())[-600:]
+    log = image.with_name(image.name + ".log")
+    log.unlink(missing_ok=True)
+    running = _start(_capture_command(tool, image, log))
+    while running.poll() is None:
+        if time.perf_counter() - clock > RAM_TIMEOUT_S:
+            running.kill()
+            raise AcquisitionError("The RAM capture did not finish in one hour and was stopped.")
+        time.sleep(1)
+        progress(image.stat().st_size if image.exists() else 0)
+    said = " ".join(log.read_text(encoding="utf-8", errors="replace").split())[-600:] if log.exists() else ""
     info.update(finished_at=now_iso(), duration_s=round(time.perf_counter() - clock, 1), exit_code=running.returncode)
-    # WinPmem can return 1 after a complete capture, so the size decides.
+    if running.returncode == 1223:
+        raise AcquisitionError("Windows asked for administrator permission and did not get it. Try again and press Yes.")
     size = image.stat().st_size if image.exists() else 0
     if size < psutil.virtual_memory().total * 0.9:
         image.unlink(missing_ok=True)
-        raise AcquisitionError(f"{tool_label(tool)} wrote {size / 1024 ** 2:.0f} MB, which is not a complete image (exit code "
-                               f"{running.returncode}). Allow the administrator prompt, or start SPECTRA as administrator. "
-                               "Restart Windows before the next try, because a failed capture can leave the driver loaded. "
-                               "Antivirus can also block the driver." + (f" The tool said: {said}" if said else ""))
-    return {**info, "size": size}
+        raise AcquisitionError(f"The capture wrote {size / 1024 ** 2:.0f} MB, which is not a complete image. "
+                               + (said or f"{tool_label(tool)} gave no reason, exit code {running.returncode}. Antivirus can block the driver."))
+    return {**info, "size": size, "message": said}
