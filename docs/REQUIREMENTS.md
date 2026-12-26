@@ -50,7 +50,7 @@ All tests run on Linux and, through GitHub Actions (`.github/workflows/windows.y
 | TC-005 | `test_keystore.py`, `test_windows.py` | |
 | TC-006 | `test_monitor.py`, `test_api.py` | |
 | TC-007 | `test_api.py` | |
-| TC-008 | `test_api.py` | With a fake model. The team ran it once with gpt-4o-mini |
+| TC-008 | `test_api.py` | With a fake model. The team ran it once with gpt-4o-mini. For harmless programs see below |
 
 ## Memory checks on real Windows
 
@@ -85,6 +85,24 @@ After this run the autorun rule was changed: a program installed in Program File
 
 These are laboratory states. They show that the checks work, not how much real malware they catch.
 
+## Verdicts of a real model on harmless programs
+
+`tests/collect_cases.py` saves the evidence of ordinary programs and of paused harmless programs in attacked states on Windows. `gpt-4o-mini` judged them on 26 December 2026.
+
+| | Old prompts (first set) | New prompts (second set) |
+|---|---|---|
+| Ordinary programs called BENIGN, all six checks | 10 of 24 | 20 of 25 |
+| Ordinary programs called BENIGN, only Agent 1's checks | 10 of 24 | 21 of 25 |
+| Altered programs called MALICIOUS, all six checks | 0 of 9, all 9 SUSPICIOUS | 10 of 10 |
+| Altered programs called BENIGN, only Agent 1's checks | 4 of 9 | 1 of 10 |
+
+- All other verdicts were SUSPICIOUS, which the lenient rule of the paper counts as malicious.
+- The new prompts were written with half of the first set. On the other half, 11 of 12 ordinary programs were BENIGN and 4 of 4 altered ones were caught, with all six checks.
+- The second set was collected again, but mostly with the same programs. It is not an independent test.
+- Still called SUSPICIOUS: a renamed tool in a Temp folder, an HTA file and a VBS file in Temp, and sometimes PowerShell with a C# class or an encoded command.
+- The one miss came from Agent 1, which did not choose the two memory checks. The model does not always give the same answer, so repeat each run.
+- These numbers are for development. They are not results for the paper.
+
 ## RAM capture
 
 WinPmem 2.0.1's own program stops with an empty file on Windows Server 2022, and Volatility does not find the page table of that system by itself. SPECTRA therefore loads WinPmem's signed driver and reads the RAM with its own code (`server/pmem.py`), and tells Volatility the page table address (`custom plugins/spectra_pagetable.py`). On the test machine 43 MB of 16 GB could not be read, which are zeros in the image. The network plugin took 38 and 61 seconds in two runs there, longer than the app's 30-second limit, so the app shows the live connections instead.
@@ -93,7 +111,7 @@ Core isolation (Memory integrity) in Windows Security or an antivirus can block 
 
 ## Not tested anywhere yet
 
-Real malware, and the proposed benign commands in `eval/benign_candidates.csv` with a real model.
+Real malware, and the proposed benign commands in `eval/benign_candidates.csv`.
 
 ## Out of date in the FYP report
 
