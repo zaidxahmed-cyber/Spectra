@@ -71,8 +71,9 @@ def _minidump_api(pid: int, path: Path) -> str:
 
 def _comsvcs(pid: int, path: Path) -> str:
     system32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-    done = subprocess.run(f'"{system32 / "rundll32.exe"}" "{system32 / "comsvcs.dll"}", MiniDump {pid} "{path}" full',
-                          capture_output=True, timeout=config.PROCDUMP_TIMEOUT, creationflags=_NO_WINDOW)
+    # MiniDump splits its arguments at spaces and does not know quotes, so it gets the bare file name.
+    done = subprocess.run(f'"{system32 / "rundll32.exe"}" "{system32 / "comsvcs.dll"}", MiniDump {pid} {path.name} full',
+                          cwd=path.parent, capture_output=True, timeout=config.PROCDUMP_TIMEOUT, creationflags=_NO_WINDOW)
     return f"exit code {done.returncode}"
 
 

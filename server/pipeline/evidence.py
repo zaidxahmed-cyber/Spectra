@@ -7,6 +7,7 @@ sample, and every configuration, model and repeat is judged from the same copy.
 
 import hashlib
 import json
+import logging
 import os
 import platform
 import subprocess
@@ -35,6 +36,8 @@ def sha256_file(path: str) -> str:
     return digest.hexdigest()
 
 
+logger = logging.getLogger(__name__)
+
 _SIGNATURE_SCRIPT = (
     "[Console]::OutputEncoding = [Text.Encoding]::UTF8;"
     "$paths = [Console]::In.ReadToEnd() | ConvertFrom-Json;"
@@ -49,14 +52,19 @@ def signatures(paths: List[str]) -> Dict[str, Dict[str, str]]:
     files = [path for path in paths if path and os.path.exists(path)]
     if os.name != "nt" or not files:
         return out
+    # A PowerShell 7 parent passes on its module folder, and then Windows PowerShell cannot load Get-AuthenticodeSignature.
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
     try:
         # The paths go in as data on standard input, never into the script.
         done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SIGNATURE_SCRIPT],
-                              input=json.dumps(files), capture_output=True, encoding="utf-8", errors="replace",
+                              input=json.dumps(files).encode("ascii"), capture_output=True, env=env,
                               timeout=30 + 2 * len(files), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        found = json.loads(done.stdout or "[]")
-    except (OSError, ValueError, subprocess.SubprocessError):
+        found = json.loads(done.stdout.decode("utf-8-sig", errors="replace"))
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        logger.warning("Signatures could not be read: %s", exc)
         return out
+    if done.stderr.strip():
+        logger.warning("PowerShell said while reading signatures: %s", done.stderr.decode("utf-8", errors="replace")[-500:])
     names = {"Valid": "Signed", "NotSigned": "Unsigned", "": "Unknown"}
     for item in found:
         status = str(item.get("status") or "")
