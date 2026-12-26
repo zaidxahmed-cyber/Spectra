@@ -21,6 +21,9 @@ def main() -> int:
     try:
         info = acquisition.capture_ram(image)
         print(f"Captured {info['size'] / 2 ** 30:.1f} GB with {info['tool']} in {info['duration_s']} s. {info['message']}")
+        done = subprocess.run([*checks.volatility_command(), "-vvvvv", "-f", str(image), "windows.info.Info"], capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=900)
+        print(done.stdout or "\n".join(line[:300] for line in done.stderr.splitlines()[-120:]))
         failed = []
         for name in [*checks.SPECTRA_CHECKS, *checks.VOLATILITY_CHECKS]:
             record = checks.run_check(name, target.pid, str(image), allow_live=False, timeout=900)

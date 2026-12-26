@@ -96,10 +96,10 @@ def test_the_signature_column_is_filled():
     monitor.start()
     try:
         def missing():
-            return [p for p in monitor.processes() if p["status"] == "running" and p["path"] and p["digitalSignature"] == "Unknown"]
+            return [p for p in monitor.processes() if p["status"] == "running" and "\\" in p["path"] and p["digitalSignature"] == "Unknown"]
         started = time.perf_counter()
         done = wait_for(lambda: not missing(), 240)
-        rows = [p for p in monitor.processes() if p["path"]]
+        rows = [p for p in monitor.processes() if "\\" in p["path"]]
         print(f"\n{len(rows)} rows, {len({p['path'] for p in rows})} files, {time.perf_counter() - started:.0f} s")
         assert done, sorted({p["path"] for p in missing()})
         assert sum(p["digitalSignature"] == "Signed" for p in rows) > len(rows) / 2

@@ -138,7 +138,10 @@ class Driver:
 
 def capture(tool: Path, image: Path) -> str:
     with Driver(tool) as driver:
-        blocks = ranges(driver.info())
+        info = driver.info()
+        blocks = ranges(info)
+        print(f"CR3 {int.from_bytes(info[:8], 'little'):#x}, build {int.from_bytes(info[8:16], 'little')}, "
+              f"kernel {int.from_bytes(info[16:24], 'little'):#x}, ranges {[(hex(a), hex(n)) for a, n in blocks]}")
         for mode, name in MODES:
             # A mode is good if it can read a page in the middle of the largest block.
             start, length = max(blocks, key=lambda b: b[1])

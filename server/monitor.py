@@ -8,6 +8,7 @@ connections and scores every process again with server/pipeline/triage.py.
 """
 
 import logging
+import os
 import threading
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Set
@@ -258,7 +259,7 @@ class ProcessMonitor:
         """Signatures take time to check, so they arrive after the process itself, the riskiest processes first."""
         while not stop.wait(0.5):
             with self._lock:
-                waiting = sorted((r for r in self._records.values() if r["path"] and r["path"] not in self._signatures
+                waiting = sorted((r for r in self._records.values() if os.path.isabs(r["path"]) and r["path"] not in self._signatures
                                   and self._signature_tries.get(r["path"], 0) < SIGNATURE_TRIES), key=lambda r: -r["suspicionScore"])
                 wanted = list(dict.fromkeys(r["path"] for r in waiting))[:SIGNATURE_BATCH]
                 for path in wanted:

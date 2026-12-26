@@ -87,7 +87,7 @@ def main() -> int:
         print(f"Dumped a process with {dump['method']}, {dump['size'] // 2 ** 20} MB")
         triage_with_a_stand_in_model(target.pid)
         for _ in range(120):
-            rows = [p for p in call("/api/scan/status")["processes"] if p["path"] and p["status"] == "running"]
+            rows = [p for p in call("/api/scan/status")["processes"] if "\\" in p["path"] and p["status"] == "running"]
             unknown = [p for p in rows if p["digitalSignature"] == "Unknown"]
             if not unknown:
                 break

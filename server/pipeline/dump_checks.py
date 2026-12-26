@@ -68,6 +68,18 @@ def generators(dump: Minidump) -> List[str]:
     return sorted(found)
 
 
+def _starts_like_code(region: Region, data: bytes) -> bool:
+    """
+    Tells an injected block from the bookkeeping memory of .NET or a browser.
+
+    Injected code is allocated writable and executable in one piece and starts with instructions. Run-time
+    compilers reserve first and commit later, or begin a block with a heap header or with zeros.
+    """
+    heap_header = data[0x10:0x14] == b"\xee\xff\xee\xff"
+    return (region.allocation_protect == 0x40 and region.base == region.allocation_base
+            and not heap_header and data[:8] != bytes(8))
+
+
 def assess_region(region: Region, data: bytes, makes_code: List[str], thread_starts: int, threads_inside: int) -> Optional[Finding]:
     """Judge one executable region that no program file backs. None means it is empty."""
     filled = len(data) - data.count(0)
@@ -86,7 +98,7 @@ def assess_region(region: Region, data: bytes, makes_code: List[str], thread_sta
         severity, reason = "HIGH", f"{what} starts with a program header (MZ), a sign of injected code"
     elif filled < SMALL_STUB_BYTES:
         severity, reason = "LOW", f"{what} holds only {filled} bytes, as small hooks do"
-    elif makes_code and not (region.allocation_protect == 0x40 and region.base == region.allocation_base and "libffi" not in makes_code):
+    elif makes_code and ("libffi" in makes_code or not _starts_like_code(region, data)):
         severity, reason = "LOW", f"{what}, expected because this process makes code at run time ({', '.join(makes_code)})"
     elif threads_inside:
         severity, reason = "HIGH", f"A thread is running code in {what}"

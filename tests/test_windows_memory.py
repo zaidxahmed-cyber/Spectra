@@ -36,13 +36,22 @@ def ping():
         yield target
 
 
-@pytest.mark.parametrize("name, method", acquisition.DUMP_METHODS)
+@pytest.mark.parametrize("name, method", acquisition.DUMP_METHODS[:2])
 def test_every_dump_method_gives_what_the_checks_need(ping, tmp_path, monkeypatch, name, method):
     monkeypatch.setattr(acquisition, "DUMP_METHODS", ((name, method),))
     found = look(ping, tmp_path)
     assert found == {"codeinjection": [], "hollowing": []}
     with Minidump(str(tmp_path / "p.dmp")) as dump:
         assert dump.regions and "ping" in dump.peb()["path"].lower()
+
+
+def test_the_last_dump_method_says_what_it_cannot_show(ping, tmp_path, monkeypatch):
+    """comsvcs.dll writes no list of memory regions, so injection cannot be judged from its dump."""
+    monkeypatch.setattr(acquisition, "DUMP_METHODS", acquisition.DUMP_METHODS[2:])
+    dump = acquisition.dump_process(ping.pid, tmp_path / "p.dmp")["path"]
+    records = [checks.run_check(f"spectra_{n}", ping.pid, dump=dump, allow_live=False) for n in ("codeinjection", "hollowing")]
+    assert records[0]["status"] == "not_run" and "memory regions" in records[0]["fallback_reason"], records[0]
+    assert records[1]["status"] == "ok" and records[1]["source"] == "process_dump", records[1]
 
 
 def test_filled_writable_code_memory(ping, tmp_path):
@@ -84,7 +93,7 @@ def test_program_code_overwritten(ping, tmp_path):
 
 def test_image_base_points_to_private_memory(ping, tmp_path):
     _, peb = _main(tmp_path, ping)
-    ping.write(peb + 0x10, ping.allocate(open(PING, "rb").read(), RX).to_bytes(8, "little"))
+    ping.write(peb + 0x10, ping.allocate(open(PING, "rb").read(), RX).to_bytes(8, "little"), already_writable=True)
     found = look(ping, tmp_path)["hollowing"]
     assert found and found[0]["severity"] == "HIGH" and "not backed by a file" in found[0]["reason"]
 

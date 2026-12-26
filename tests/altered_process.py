@@ -51,7 +51,10 @@ class Paused:
             assert self.api.VirtualProtectEx(self.handle, address, len(data), protection, ctypes.byref(old))
         return address
 
-    def write(self, address, data):
+    def write(self, address, data, already_writable=False):
+        if already_writable:
+            assert self.api.WriteProcessMemory(self.handle, address, data, len(data), None), ctypes.get_last_error()
+            return
         old = wintypes.DWORD()
         assert self.api.VirtualProtectEx(self.handle, address, len(data), RWX, ctypes.byref(old)), ctypes.get_last_error()
         assert self.api.WriteProcessMemory(self.handle, address, data, len(data), None), ctypes.get_last_error()
