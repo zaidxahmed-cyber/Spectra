@@ -87,7 +87,7 @@ These are laboratory states. They show that the checks work, not how much real m
 
 ## RAM capture
 
-WinPmem 2.0.1's own program stops with an empty file on Windows Server 2022, and Volatility does not find the page table of that system by itself. SPECTRA therefore loads WinPmem's signed driver and reads the RAM with its own code (`server/pmem.py`), and tells Volatility the page table address (`custom plugins/spectra_pagetable.py`). On the test machine 43 MB of 16 GB could not be read, which are zeros in the image. The network plugin took 38 seconds there, longer than the app's 30-second limit, so the app shows the live connections instead.
+WinPmem 2.0.1's own program stops with an empty file on Windows Server 2022, and Volatility does not find the page table of that system by itself. SPECTRA therefore loads WinPmem's signed driver and reads the RAM with its own code (`server/pmem.py`), and tells Volatility the page table address (`custom plugins/spectra_pagetable.py`). On the test machine 43 MB of 16 GB could not be read, which are zeros in the image. The network plugin took 38 and 61 seconds in two runs there, longer than the app's 30-second limit, so the app shows the live connections instead.
 
 Core isolation (Memory integrity) in Windows Security or an antivirus can block the driver. SPECTRA then says so and reads the process dump. Check the VM before the evaluation with `python tests/try_ram.py C:/ram/memory.raw` as administrator.
 
