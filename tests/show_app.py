@@ -3,7 +3,7 @@ Use the real SPECTRA window on Windows the way a person does, and record the scr
 
     python tests/show_app.py <local model> <folder>
 
-Three harmless targets: Notepad, PowerShell, and a paused Ping with a second program written into its memory.
+Three harmless targets: Notepad, PowerShell, and a paused Character Map with a second program written into its memory.
 Needs Ollama with the model, and: pip install playwright imageio-ffmpeg
 """
 import json
@@ -20,6 +20,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from altered_process import PING, RX, Paused  # noqa: E402
+from server import launch  # noqa: E402  altered_process puts the project on the path
 
 URL = "http://127.0.0.1:5001"
 # The app itself, only with the debugging port of its window open so that this script can click in it.
@@ -122,10 +123,10 @@ def walk(show, model, targets):
 def main() -> int:
     model, out = sys.argv[1], Path(sys.argv[2]).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    notepad = subprocess.Popen([r"C:\Windows\System32\notepad.exe"])
-    shell = subprocess.Popen(["powershell", "-NoProfile", "-Command", "Get-Service | Out-Null; Start-Sleep 7200"])
+    notepad = launch.start([r"C:\Windows\System32\notepad.exe"])["pid"]
+    shell = launch.start([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"])["pid"]
     app = film = None
-    with Paused([PING, "-n", "7200", "127.0.0.1"]) as altered:
+    with Paused([r"C:\Windows\System32\charmap.exe"]) as altered:
         altered.allocate(Path(PING).read_bytes(), RX)
         try:
             app = subprocess.Popen([sys.executable, "-c", START], cwd=ROOT, env={**os.environ, "SPECTRA_DATA": str(out / "data")})
@@ -140,7 +141,7 @@ def main() -> int:
                 page.wait_for_url(URL + "/**", timeout=30000)
                 show = Show(page, out, started)
                 try:
-                    walk(show, model, {"notepad": notepad.pid, "powershell": shell.pid, "altered_ping": altered.pid})
+                    walk(show, model, {"notepad": notepad, "powershell": shell, "altered_charmap": altered.pid})
                 except Exception:
                     show.picture("problem")
                     raise
@@ -149,8 +150,8 @@ def main() -> int:
         finally:
             if film:
                 film.communicate(b"q", timeout=60)
-            for process in filter(None, (app, notepad, shell)):
-                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
+            for pid in (notepad, shell, *([app.pid] if app else [])):
+                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
     return 0
 
 

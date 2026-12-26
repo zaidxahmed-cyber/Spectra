@@ -5,7 +5,9 @@ The app streams the replies and tools/spectra_eval.py runs them in a batch. Both
 go through this file, so the evaluated system is the shipped system.
 """
 
+import base64
 import json
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from server.agents.client import LLMResult, LLMSettings, complete, parse_json
@@ -15,6 +17,7 @@ from server.pipeline import injection, labels
 from server.pipeline.prompts import AGENT1_SYSTEM, AGENT2_SYSTEM, prompt_hash
 from server.pipeline.redaction import redact
 
+MAX_DECODED = 4000
 AGENT1_MAX_TOKENS = 2048
 AGENT2_MAX_TOKENS = 4096
 MAX_MODULES = 80
@@ -25,9 +28,24 @@ _PROCESS_FIELDS = ("pid", "name", "path", "command_line", "ppid", "parent_name",
                    "cpu_percent", "memory_mb", "create_time", "architecture", "connections")
 
 
+def decoded_command(command_line: str) -> str:
+    """The plain text of PowerShell's -EncodedCommand. Models cannot decode base64 reliably."""
+    found = re.search(r"\s[-/]e(?:c|n[a-z]*)?\s+[\"']?([A-Za-z0-9+/=]{16,})", command_line or "", re.IGNORECASE)
+    if not found or not re.search(r"powershell|pwsh", command_line, re.IGNORECASE):
+        return ""
+    try:
+        text = base64.b64decode(found.group(1) + "=" * (-len(found.group(1)) % 4)).decode("utf-16-le")
+    except (ValueError, UnicodeDecodeError):
+        return ""
+    return text[:MAX_DECODED]
+
+
 def process_view(evidence: Dict[str, Any]) -> Dict[str, Any]:
     process = evidence.get("process") or {}
     view: Dict[str, Any] = {"process": {k: process[k] for k in _PROCESS_FIELDS if process.get(k) not in (None, "")}}
+    decoded = decoded_command(str(process.get("command_line") or ""))
+    if decoded:
+        view["process"]["encoded_command_in_plain_text"] = decoded
     modules = process.get("modules") or []
     if modules:
         view["process"]["modules"] = modules[:MAX_MODULES]

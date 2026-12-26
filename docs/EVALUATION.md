@@ -28,7 +28,7 @@ Copy `eval/manifest_template.csv` to `eval/manifest.csv` and fill in one row per
 | Column | Meaning |
 |---|---|
 | `sample_id` | One ID used everywhere, such as A04 |
-| `launch_command` | The exact command that starts it |
+| `launch_command` | The exact command that starts it. The runner starts it under Explorer with the rights of the desktop user, so its parent is not `python.exe`. A program that needs administrator rights must be started by hand and given with `--pid` |
 | `file_path`, `sha256` | The file on disk. The runner refuses a file that does not match |
 | `file_type`, `fileless_mechanism` | For the table in the paper |
 

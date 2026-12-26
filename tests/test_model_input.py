@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import sys
@@ -122,3 +123,18 @@ def test_timeout_falls_back_to_the_live_system(monkeypatch, tmp_path):
 @pytest.mark.parametrize("value, expected", [(55, 55), (55.4, 55), (0, 0), (101, None), (-1, None), ("55", None), (True, None), (None, None)])
 def test_risk_score(value, expected):
     assert judge.risk_score({"risk_score": value}) == expected
+
+
+def test_encoded_command_is_decoded_for_the_model():
+    encoded = base64.b64encode("Get-Service".encode("utf-16-le")).decode()
+    for option in ("-e", "-ec", "-enc", "-EncodedCommand", "/enc"):
+        assert judge.decoded_command(f"powershell.exe -NoProfile {option} {encoded}") == "Get-Service"
+    for other in (f"powershell.exe -ExecutionPolicy {encoded}", "powershell.exe -enc not-base64-at-all!", f"tool.exe -e {encoded}", ""):
+        assert judge.decoded_command(other) == ""
+
+
+def test_other_programs_autorun_entries_are_not_sent():
+    rows = [{"severity": "LOW", "reason": "Autorun entry not linked to the examined process", "points_to_target": False},
+            {"severity": "MEDIUM", "reason": "Autorun entry starts the examined program", "points_to_target": True}]
+    sent = checks.for_model({"check": "spectra_regmonitor", "status": "ok", "findings": rows})
+    assert [f["severity"] for f in sent["findings"]] == ["MEDIUM"] and sent["summary"].startswith("1 ")

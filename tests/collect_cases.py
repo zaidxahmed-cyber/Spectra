@@ -78,7 +78,7 @@ def altered(folder):
         ("PowerShell, shellcode start", shell, shellcode),
         ("Character map, image replaced", [S32 + "charmap.exe"], image_replaced),
         ("Python, shellcode start", [sys.executable, "-c", "import time; time.sleep(6000)"], shellcode),
-        ("Registry editor, second program in memory", ["C:\\Windows\\regedit.exe"], whole_program),
+        ("Windows version, second program in memory", [S32 + "winver.exe"], whole_program),
     ]
 
 
