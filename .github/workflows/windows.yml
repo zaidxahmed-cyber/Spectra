@@ -76,7 +76,16 @@ jobs:
           Get-ChildItem C:/t
           $env:PSModulePath = ""
           powershell -NoProfile -Command "Get-AuthenticodeSignature C:/t/pm.sys | Format-List Status,StatusMessage; (Get-AuthenticodeSignature C:/t/pm.sys).SignerCertificate | Format-List Subject,Issuer,NotAfter"
-          sc.exe create pmtest type= kernel binPath= C:\t\pm.sys
-          sc.exe start pmtest
-          sc.exe delete pmtest
+          foreach ($file in "C:\t\pm.sys", "C:\t\pm.tmp") {
+            Copy-Item C:/t/pm.sys C:/t/pm.tmp
+            "--- $file"
+            sc.exe create pmem type= kernel binPath= $file
+            sc.exe start pmem
+            python -c "import ctypes; k=ctypes.WinDLL('kernel32',use_last_error=True); k.CreateFileW.restype=ctypes.c_void_p; [print(oct(a), hex(k.CreateFileW(r'\\\\.\pmem',a,3,None,3,0x80,None) or 0), ctypes.get_last_error()) for a in (0x80000000,0xC0000000)]"
+            ./server/winpmem_mini_x64.exe D:\m2.raw 2>&1 | Select-Object -First 30
+            sc.exe query pmem
+            sc.exe stop pmem
+            sc.exe delete pmem
+          }
+          Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager';StartTime=(Get-Date).AddMinutes(-5)} | Where-Object Id -in 7045,7000,7026 | Format-List TimeCreated,Id,Message
           exit 0
