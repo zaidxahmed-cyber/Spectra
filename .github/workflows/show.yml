@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           curl -sSfL -o "$RUNNER_TEMP/ollama.zip" https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip
-          mkdir -p /c/ollama && tar -xf "$RUNNER_TEMP/ollama.zip" -C /c/ollama 2>/dev/null || unzip -q "$RUNNER_TEMP/ollama.zip" -d /c/ollama
+          mkdir -p /c/ollama && /c/Windows/System32/tar.exe -xf "$(cygpath -w "$RUNNER_TEMP/ollama.zip")" -C C:/ollama
           ls /c/ollama
       - name: Use the app
         run: |
