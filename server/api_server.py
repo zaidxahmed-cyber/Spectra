@@ -71,7 +71,9 @@ except:
 
 # Import configuration
 from server import config
-from server import demo_hardcoded
+from server.detection_utils import DEFAULT_YARA
+from server.pipeline import cases, evidence as evidence_module, judge, triage
+from server.pipeline import checks as checks_module
 from server.config import (
     API_PORT, API_HOST, CORS_ORIGINS, DEBUG, ANALYSIS_DIR, 
     get_resource_path
@@ -128,7 +130,8 @@ if not os.path.exists(PUBLIC_DIR):
 
 app = Flask(__name__, static_folder=None)
 app.config['SECRET_KEY'] = 'spectra-secret-key-change-in-production'
-CORS(app, resources={r"/api/*": {"origins": "*"}}) # Allow all in production/standalone
+# The API can dump memory and has no login, so other websites must not reach it.
+CORS(app, resources={r"/api/*": {"origins": CORS_ORIGINS}})
 
 # Initialize SocketIO with an explicit safe mode.
 # Prefer gevent in the packaged app because the PyInstaller build already bundles
@@ -139,7 +142,7 @@ try:
 except Exception:
     SOCKETIO_ASYNC_MODE = "threading"
 
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode=SOCKETIO_ASYNC_MODE)
+socketio = SocketIO(app, cors_allowed_origins=CORS_ORIGINS, async_mode=SOCKETIO_ASYNC_MODE)
 
 # Function to reset scan state
 def reset_scan_state():
@@ -509,61 +512,38 @@ def get_spectra_memory_images_dir() -> Path:
 
 
 def discover_latest_full_memory_image() -> str:
-    search_roots = [
-        get_spectra_memory_images_dir(),
-        Path(getattr(config, "ANALYSIS_DIR", ANALYSIS_DIR)),
-    ]
-    patterns = ("*.raw", "*.mem", "*.bin", "*.img", "*.dmp")
-    candidates: List[Path] = []
-    for root in search_roots:
-        if not root.exists():
-            continue
-        for pattern in patterns:
-            for candidate in root.glob(pattern):
-                try:
-                    if candidate.is_file() and candidate.stat().st_size >= 512 * 1024 * 1024:
-                        candidates.append(candidate.resolve())
-                except OSError:
-                    continue
-    if not candidates:
-        return ""
-    candidates.sort(key=lambda path: path.stat().st_mtime, reverse=True)
-    return str(candidates[0])
+    """Newest RAM image. Process dumps (.dmp) are not RAM images and are not listed."""
+    candidates = [path for pattern in ("*.raw", "*.mem", "*.vmem", "*.img")
+                  for path in get_spectra_memory_images_dir().glob(pattern) if path.is_file()]
+    return str(max(candidates, key=lambda path: path.stat().st_mtime).resolve()) if candidates else ""
+
+
+def _image_info_path(image_path: str) -> Path:
+    return Path(str(image_path) + ".json")
+
+
+def current_memory_image() -> Optional[Dict[str, Any]]:
+    """The newest RAM image with the time its capture started, or None."""
+    path = discover_latest_full_memory_image()
+    if not path:
+        return None
+    try:
+        info = json.loads(_image_info_path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        info = {}
+    return {**info, "path": path, "size": Path(path).stat().st_size}
 
 
 def resolve_volatility_memory_source(process_dump_path: str = "") -> Dict[str, Any]:
-    with state_lock:
-        configured = str(scan_state.get("full_memory_image_path") or "").strip()
-
-    candidate = configured or discover_latest_full_memory_image()
-    if candidate and Path(candidate).exists():
-        with state_lock:
-            scan_state["full_memory_image_path"] = candidate
-        return {
-            "artifact_path": candidate,
-            "artifact_type": "full_memory_image",
-            "source": "memory_image",
-            "ready": True,
-            "message": "Using full memory image for Volatility execution.",
-        }
-
-    process_dump = str(process_dump_path or "").strip()
-    if process_dump:
-        return {
-            "artifact_path": process_dump,
-            "artifact_type": "process_dump",
-            "source": "process_dump",
-            "ready": False,
-            "message": "Volatility Windows plugins require a full memory image. ProcDump process dumps are retained for dump-backed heuristics only.",
-        }
-
-    return {
-        "artifact_path": "",
-        "artifact_type": "missing",
-        "source": "unavailable",
-        "ready": False,
-        "message": "No full memory image is available. Place a RAM image in SpectraAnalysis\\MemoryImages to enable Volatility execution.",
-    }
+    image = current_memory_image()
+    if image:
+        return {"artifact_path": image["path"], "artifact_type": "full_memory_image", "source": "memory_image",
+                "ready": True, "message": "Using the full memory image."}
+    if str(process_dump_path or "").strip():
+        return {"artifact_path": str(process_dump_path), "artifact_type": "process_dump", "source": "process_dump",
+                "ready": False, "message": "Volatility needs a full memory image. A process dump is not enough."}
+    return {"artifact_path": "", "artifact_type": "missing", "source": "unavailable", "ready": False,
+            "message": "No full memory image. Capture one on the DFIR page to run the checks on memory."}
 
 
 def _safe_filename(value: str, fallback: str = "unknown") -> str:
@@ -754,10 +734,10 @@ def _read_cpu_usage(pid: int, allow_brief_wait: bool = True) -> float:
 
 
 def _normalize_cpu_percent(raw_value: float) -> float:
-    """Normalize CPU percentage (already accounts for system resources).
+    """Limit a psutil CPU percentage to 0-100.
     
-    NOTE: psutil.cpu_percent() already returns system-wide percentage,
-    so we don't divide by CPU count.
+    100 means one full core. psutil returns more than 100 for a process that
+    uses several cores; such values are cut to 100.
     """
     try:
         return round(max(0.0, min(100.0, float(raw_value or 0.0))), 1)
@@ -790,7 +770,9 @@ def _get_process_connections(pid: int) -> List[Dict[str, str]]:
         return connections
     try:
         proc = psutil.Process(pid)
-        for connection in proc.net_connections(kind="inet"):
+        # psutil 6 renamed connections() to net_connections().
+        read = proc.net_connections if hasattr(proc, "net_connections") else proc.connections
+        for connection in read(kind="inet"):
             formatted = _format_connection(connection)
             if formatted["local"] or formatted["remote"]:
                 connections.append(formatted)
@@ -800,14 +782,7 @@ def _get_process_connections(pid: int) -> List[Dict[str, str]]:
 
 
 def _has_external_connection(connections: List[Dict[str, str]]) -> bool:
-    for connection in connections:
-        remote = connection.get("remote", "")
-        if not remote:
-            continue
-        remote_ip = remote.split(":")[0]
-        if remote_ip not in ("127.0.0.1", "::1", "0.0.0.0", ""):
-            return True
-    return False
+    return triage.non_localhost_connection(connections)
 
 
 def _detect_process_architecture(pid: int, exe_path: str) -> str:
@@ -901,13 +876,18 @@ def _upsert_process_record(proc_info: Dict[str, Any]) -> Dict[str, Any]:
         proc_copy["timestamp"] = event_time
     proc_copy.setdefault("firstSeenAt", proc_copy["timestamp"])
     proc_copy["lastSeenAt"] = event_time
-    enrich_process_criteria(proc_copy)
+    proc_copy["suspicionScore"] = calculate_suspicion_score(proc_copy)
+    proc_copy["classification"] = classify_process_risk(proc_copy)
+    if proc_copy["suspicionScore"] > 0:
+        proc_copy.setdefault("flaggedAt", event_time)
     pid = int(proc_copy.get("pid") or 0)
     with state_lock:
         current = scan_state["current_processes"]
         existing = next((item for item in current if int(item.get("pid", 0)) == pid), None)
         if existing:
             proc_copy["firstSeenAt"] = existing.get("firstSeenAt", proc_copy["firstSeenAt"])
+            if existing.get("flaggedAt"):
+                proc_copy["flaggedAt"] = existing["flaggedAt"]
             existing.update(proc_copy)
             merged = dict(existing)
         else:
@@ -1570,62 +1550,11 @@ def analyze_process_with_dump(proc_info: Dict[str, Any], dump_path: Optional[str
     }
 
 def _has_unusual_name(proc: Dict[str, Any]) -> bool:
-    """Return True if the process name looks unusual / suspicious."""
-    name = (proc.get("name") or "").lower()
-    name_no_ext = name.replace(".exe", "").replace(".dll", "").replace(".sys", "")
-    if not name_no_ext:
-        return False
-
-    # Strip trailing architecture suffix (32/64) before heuristic checks.
-    # Legitimate vendor binaries like RtkAudUService64, igfxEM64, nvcontainer64
-    # all carry this suffix — it must not count as "embedded digits".
-    base_name = re.sub(r'(32|64)$', '', name_no_ext)
-
-    # Very short name (<=3 chars, e.g. "ab.exe", "a.exe")
-    if len(name_no_ext) <= 3:
-        return True
-
-    if len(name_no_ext) >= 28:
-        return True
-
-    if name_no_ext.count("_") >= 3:
-        return True
-
-    # High digit ratio (>40% of chars are digits after stripping arch suffix)
-    digit_count = sum(1 for c in base_name if c.isdigit())
-    if base_name and digit_count / len(base_name) > 0.4:
-        return True
-
-    # Digits embedded between letters in the base name — requires letters on
-    # BOTH sides of the digit group to avoid false-positives like "service64"
-    if re.search(r"[a-z]{2,}\d+[a-z]+\d+", base_name):
-        return True
-
-    if re.search(r"[bcdfghjklmnpqrstvwxyz]{6,}", base_name):
-        return True
-
-    # Mimics a well-known system process by appending arbitrary digits (e.g. svchost1.exe)
-    system_names = ["svchost", "csrss", "lsass", "winlogon", "services", "smss",
-                    "explorer", "taskmgr", "cmd", "conhost", "dwm"]
-    if any(sn in base_name for sn in system_names) and any(c.isdigit() for c in base_name):
-        return True
-
-    # Running from a known user-writable / temp location
-    path = (proc.get("path") or "").lower()
-    if path:
-        trusted = ["c:\\windows\\system32", "c:\\windows\\syswow64",
-                   "c:\\program files", "c:\\program files (x86)"]
-        if not any(path.startswith(t) for t in trusted):
-            if any(seg in path for seg in ("\\\\", "\\temp\\", "\\appdata\\", "\\downloads\\",
-                                           "\\users\\public\\", "\\tmp\\", "\\public\\")):
-                return True
-
-    return False
+    return triage.unusual_name(proc.get("name") or "", proc.get("path") or "")
 
 
 def _has_high_resource_usage(proc: Dict[str, Any]) -> bool:
-    """Return True if CPU > 50% or memory > 300 MB."""
-    return proc.get("cpuUsage", 0) > 50 or proc.get("memoryUsage", 0) > 300
+    return triage.high_resource(proc.get("cpuUsage", 0), proc.get("memoryUsage", 0))
 
 
 def _has_unusual_network_activity(proc: Dict[str, Any]) -> bool:
@@ -1696,59 +1625,17 @@ def calculate_suspicion_score(proc: Dict[str, Any]) -> int:
 
 def check_digital_signature(exe_path: str) -> str:
     """Check if an executable has a valid digital signature (Authenticode)."""
-    if not exe_path or not Path(exe_path).exists():
-        return "Unknown"
-    try:
-        result = subprocess.run(
-            ["powershell", "-Command",
-             f"(Get-AuthenticodeSignature '{exe_path}').Status"],
-            capture_output=True, text=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW
-        )
-        status = result.stdout.strip()
-        if status == "Valid":
-            return "Signed"
-        elif status == "NotSigned":
-            return "Unsigned"
-        else:
-            return status or "Unknown"
-    except Exception:
-        return "Unknown"
+    return evidence_module.signature(exe_path)["status"]
 
 
 # ═══════════════════════════════════════════════════════════════
 # RISK CLASSIFICATION
 # ═══════════════════════════════════════════════════════════════
 
-RISK_THRESHOLDS = {
-    "potentially_malicious": 70,
-    "suspicious": 40,
-    "unknown": 15,
-}
-
 def classify_process_risk(proc: Dict[str, Any]) -> str:
-    """Classify a process into 4 risk tiers based on suspicion score and indicators.
-    Returns: 'benign' | 'unknown' | 'suspicious' | 'potentially_malicious'"""
-    score = proc.get("suspicionScore", 0)
-    path = (proc.get("path") or "").lower()
-    sig = proc.get("digitalSignature", "Unknown")
+    """Return 'benign', 'unknown', 'suspicious' or 'potentially_malicious'."""
+    return triage.band(proc.get("suspicionScore", 0), proc.get("path") or "", proc.get("digitalSignature", "Unknown"))
 
-    trusted_prefixes = ["c:\\windows\\system32", "c:\\windows\\syswow64",
-                        "c:\\program files", "c:\\program files (x86)"]
-    is_trusted_path = any(path.startswith(p) for p in trusted_prefixes) if path else False
-
-    # Digitally-signed binary from a trusted install location cannot be escalated
-    # to suspicious/malicious purely by heuristic score — cap at "unknown".
-    if sig == "Signed" and is_trusted_path:
-        return "benign" if score < RISK_THRESHOLDS["unknown"] else "unknown"
-
-    if score >= RISK_THRESHOLDS["potentially_malicious"]:
-        return "potentially_malicious"
-    elif score >= RISK_THRESHOLDS["suspicious"]:
-        return "suspicious"
-    elif score >= RISK_THRESHOLDS["unknown"] or sig == "Unsigned" or (not is_trusted_path and path):
-        return "unknown"
-    else:
-        return "benign"
 
 # ═══════════════════════════════════════════════════════════════
 # CONTINUOUS WMI MONITORING (Research Paper: Win32_ProcessStartTrace)
@@ -3194,119 +3081,6 @@ def get_process_detail(pid):
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
-# Memory dump endpoints (simulated for now)
-dumps_storage = []
-dump_id_counter = 1
-
-@app.route('/api/dumps', methods=['GET'])
-def get_dumps():
-    """Get all memory dumps"""
-    return jsonify({"dumps": dumps_storage})
-
-@app.route('/api/dump/<int:dump_id>', methods=['GET'])
-def get_dump(dump_id):
-    """Get specific dump details"""
-    dump = next((d for d in dumps_storage if d["id"] == dump_id), None)
-    if dump:
-        return jsonify(dump)
-    return jsonify({"error": "Dump not found"}), 404
-
-@app.route('/api/dump/create', methods=['POST'])
-def create_dump():
-    """Create a new memory dump"""
-    global dump_id_counter
-    data = request.json
-    pid = data.get("pid")
-    
-    if not pid:
-        return jsonify({"error": "PID required"}), 400
-    
-    try:
-        proc = psutil.Process(pid)
-        dump = {
-            "id": dump_id_counter,
-            "pid": pid,
-            "process_name": proc.name(),
-            "size": proc.memory_info().rss,
-            "timestamp": datetime.now().isoformat(),
-            "status": "complete",
-            "path": f"/analysis/dumps/{proc.name()}_{pid}_{ts_short()}.dmp"
-        }
-        dumps_storage.append(dump)
-        dump_id_counter += 1
-        
-        emit_log(f"Memory dump created for {proc.name()} (PID: {pid})", "success")
-        socketio.emit('dump_created', dump)
-        
-        return jsonify(dump), 201
-    except psutil.NoSuchProcess:
-        return jsonify({"error": "Process not found"}), 404
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-@app.route('/api/dump/<int:dump_id>', methods=['DELETE'])
-def delete_dump(dump_id):
-    """Delete a memory dump"""
-    global dumps_storage
-    dump = next((d for d in dumps_storage if d["id"] == dump_id), None)
-    if dump:
-        dumps_storage = [d for d in dumps_storage if d["id"] != dump_id]
-        emit_log(f"Deleted dump {dump_id}", "info")
-        return jsonify({"status": "deleted"})
-    return jsonify({"error": "Dump not found"}), 404
-
-# Volatility analysis endpoints (simulated)
-analyses_storage = []
-analysis_id_counter = 1
-
-@app.route('/api/volatility/analyses', methods=['GET'])
-def get_analyses():
-    """Get all volatility analyses"""
-    return jsonify({"analyses": analyses_storage})
-
-@app.route('/api/volatility/analysis/<int:analysis_id>', methods=['GET'])
-def get_analysis(analysis_id):
-    """Get specific analysis details"""
-    analysis = next((a for a in analyses_storage if a["id"] == analysis_id), None)
-    if analysis:
-        return jsonify(analysis)
-    return jsonify({"error": "Analysis not found"}), 404
-
-@app.route('/api/volatility/analyze', methods=['POST'])
-def create_analysis():
-    """Run volatility analysis on a dump"""
-    global analysis_id_counter
-    data = request.json
-    dump_id = data.get("dump_id")
-    plugin = data.get("plugin", "windows.pslist")
-    
-    if not dump_id:
-        return jsonify({"error": "dump_id required"}), 400
-    
-    dump = next((d for d in dumps_storage if d["id"] == dump_id), None)
-    if not dump:
-        return jsonify({"error": "Dump not found"}), 404
-    
-    analysis = {
-        "id": analysis_id_counter,
-        "dump_id": dump_id,
-        "plugin": plugin,
-        "status": "complete",
-        "findings": [
-            {"type": "suspicious_region", "address": "0x7ff00000", "size": 4096},
-            {"type": "injected_code", "address": "0x12340000", "size": 8192}
-        ],
-        "timestamp": datetime.now().isoformat(),
-        "duration": 12.5
-    }
-    analyses_storage.append(analysis)
-    analysis_id_counter += 1
-    
-    emit_log(f"Volatility analysis completed for dump {dump_id}", "success")
-    socketio.emit('analysis_created', analysis)
-    
-    return jsonify(analysis), 201
-
 # Reports endpoints
 @app.route('/api/reports/suspicious', methods=['GET'])
 def get_suspicious_processes():
@@ -3461,725 +3235,185 @@ def health_check():
 # FORENSICS AGENT ENDPOINT
 # ═══════════════════════════════════════════════════════════════
 
-@app.route('/api/forensics/run-plugins', methods=['POST'])
-def forensics_run_plugins():
-    """
-    Execute Volatility 3 plugins via plugin_start.py.
-    Expects JSON body with 'plugins' (list of strings) and 'dump_path' (string).
-    """
-    try:
-        data = request.get_json()
-        if not data:
-            return jsonify({'error': 'No data provided'}), 400
+def _sse(payload: Dict[str, Any]) -> str:
+    return f"data: {json.dumps(payload, default=str)}\n\n"
 
-        plugins = data.get('plugins', [])
-        dump_path = data.get('dump_path', '')
 
-        if not plugins:
-            return jsonify({'results': {}})
-            
-        from server import plugin_start
-        dll_targets = data.get('dll_targets', [])
-        pid = data.get('pid')
-        proc_name = data.get('proc_name', '')
-        memory_source = resolve_volatility_memory_source(dump_path)
-        if not memory_source.get("ready"):
-            return jsonify({
-                'error': memory_source.get("message", "A full memory image is required for Volatility execution"),
-                'memory_source': memory_source,
-            }), 400
-        plugin_detail_map = {
-            str(item.get("plugin", "")).strip().lower(): item
-            for item in data.get("plugin_details", [])
-            if isinstance(item, dict) and str(item.get("plugin", "")).strip()
-        }
-        results = plugin_start.run_plugins(
-            [str(plugin_name).strip().lower() for plugin_name in plugins],
-            str(memory_source.get("artifact_path") or dump_path),
-            dll_targets=dll_targets,
-            pid=pid,
-            plugin_detail_map=plugin_detail_map,
-        )
-        methodology = plugin_start.build_dll_methodology(
-            dll_targets,
-            str(memory_source.get("artifact_path") or dump_path),
-            pid=pid,
-            proc_name=proc_name,
-        )
-        # ── Integration: Spectra Master Runner ──
-        # Runs 6 feature extraction plugins against memory.raw
-        spectra_results = {}
+def _event_stream(events) -> Response:
+    """Send a generator as server-sent events. An exception becomes an error event."""
+    def guarded():
+        yield ": heartbeat\n\n"
         try:
-            from pathlib import Path
-            spectra_script = Path(__file__).parent.parent / "custom plugins" / "spectra_runner.py"
-            if spectra_script.exists():
-                emit_log("Phase 3: Running Spectra Feature Extraction (6 plugins) against full memory image...", "info")
-                # We can call the main() in a subprocess or import it. Subprocess is safer for memory.
-                spectra_out_dir = ANALYSIS_DIR / "SpectraResults"
-                spectra_out_dir.mkdir(parents=True, exist_ok=True)
-                
-                cmd = [sys.executable, str(spectra_script), "-f", str(memory_source.get("artifact_path")), "-o", str(spectra_out_dir)]
-                if pid:
-                    cmd.extend(["-p", str(pid)])
-                
-                logger.info(f"Running Spectra Runner: {' '.join(cmd)}")
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
-                
-                # Load the unified JSON if it exists
-                unified_files = sorted(spectra_out_dir.glob("spectra_unified_*.json"), reverse=True)
-                if unified_files:
-                    with open(unified_files[0], 'r') as f:
-                        spectra_results = json.load(f)
-                    emit_log(f"Spectra Feature Extraction complete: {spectra_results.get('summary', {}).get('total_high', 0)} HIGH findings.", "success")
-                else:
-                    logger.warning("Spectra runner finished but no unified JSON found.")
-            else:
-                logger.warning(f"Spectra runner script not found at {spectra_script}")
-        except Exception as spectra_err:
-            logger.error(f"Spectra Runner failure: {spectra_err}")
-            emit_log(f"Spectra Runner failed: {spectra_err}", "error")
+            yield from events
+        except Exception as exc:
+            logger.error(f"Pipeline step failed: {exc}")
+            yield _sse({"type": "error", "error": str(exc), "message": str(exc)})
+        yield "data: [DONE]\n\n"
 
-        return jsonify({
-            'results': results, 
-            'spectra_results': spectra_results,
-            'dll_methodology': methodology, 
-            'memory_source': memory_source
-        })
+    response = Response(guarded(), mimetype='text/event-stream')
+    response.headers['Cache-Control'] = 'no-cache'
+    response.headers['X-Accel-Buffering'] = 'no'
+    return response
 
-    except Exception as e:
-        logger.error(f"Plugin execution error: {e}")
-        return jsonify({'error': str(e)}), 500
+
+def _llm_settings(data: Dict[str, Any]):
+    """Settings for this request, with the saved key of the chosen provider."""
+    from server.agents.client import resolve_settings
+    given = str(data.get('apiKey') or '')
+    settings = resolve_settings(given or _resolve_llm_key() or 'unset')
+    if settings.provider == 'local':
+        return settings
+    return resolve_settings(given or _key_for_provider(settings.provider))
+
+
+def _key_for_provider(provider: str) -> str:
+    if provider == 'anthropic':
+        return os.getenv('ANTHROPIC_API_KEY', '') or get_saved_anthropic_key()
+    return config.OPENAI_API_KEY or get_saved_openai_key()
 
 
 @app.route('/api/forensics/run-plugins/stream', methods=['POST'])
 def forensics_run_plugins_stream():
-    """Execute Volatility plugins and stream command/output events live to the UI."""
-    try:
-        data = request.get_json() or {}
-        # Preserve original casing — custom plugins are case-sensitive
-        plugins = [str(plugin).strip() for plugin in data.get("plugins", []) if str(plugin).strip()]
-        if not plugins:
-            plugins = [
-                'spectra_parentchild.SpectraParentChild',
-                'spectra_execpath.SpectraExecPath',
-                'spectra_regmonitor.SpectraRegMonitor',
-                'spectra_codeinjection.SpectraCodeInjection',
-                'spectra_hollowing.SpectraHollowing',
-                'spectra_netactivity.SpectraNetActivity',
-            ]
+    """Run the checks that Agent 1 chose for a case, one event per check."""
+    case = cases.get((request.get_json(silent=True) or {}).get('case_id'))
+    if not case:
+        return jsonify({'error': 'Unknown case. Run Agent 1 first.'}), 404
+    if not case.agent1:
+        return jsonify({'error': 'Agent 1 has not finished for this case.'}), 409
 
-        dump_path = str(data.get("dump_path", "") or "").strip()
-        pid = data.get("pid")
-        pid_value = str(pid).strip() if pid not in (None, "") else ""
-        pid_int = int(pid_value) if pid_value and pid_value.isdigit() else None
+    def events():
+        evidence = case.evidence
+        image = evidence["memory_image"]
+        pid = int(evidence["process"]["pid"])
+        names = case.agent1["checks_to_run"]
+        yield _sse({"type": "session-start", "plugins": names, "memorySource": image, "pid": pid})
+        started = time.perf_counter()
+        evidence["checks"] = {}
+        for name in names:
+            yield _sse({"type": "plugin-start", "plugin": name, "status": "running"})
+            record = checks_module.run_check(name, pid, image["path"] if image["usable"] else "", image["problem"],
+                                             allow_live=evidence["process_running"])
+            evidence["checks"][name] = record
+            yield _sse({"type": "plugin-complete", "plugin": name, "status": "done" if record["status"] == "ok" else "error",
+                        "returncode": 0 if record["status"] == "ok" else 1, "duration_s": record["duration_s"],
+                        "source": record["source"], "proxy": record["proxy"], "command": record["command"],
+                        "error": record["error"], "output": json.dumps(record, indent=2, default=str)})
+        case.steps["checks"] = time.perf_counter() - started
+        yield _sse({"type": "session-complete", "results": evidence["checks"]})
 
-        from server import plugin_start
-        catalog = plugin_start.get_volatility_catalog()
-        memory_source = resolve_volatility_memory_source(dump_path)
+    return _event_stream(events())
 
-        def _stream():
-            aggregated: Dict[str, Any] = {}
-            dll_targets = data.get("dll_targets", [])
-            proc_name = str(data.get("proc_name", "") or "")
-            plugin_detail_map = data.get("plugin_detail_map") or {}
-            artifact_path = str(memory_source.get("artifact_path") or dump_path)
-
-            yield f"data: {json.dumps({'type': 'session-start', 'plugins': plugins, 'dumpPath': dump_path, 'artifactPath': artifact_path, 'memorySource': memory_source, 'pid': pid_value or None, 'availablePlugins': len(catalog.get('available_plugins', [])), 'volatilityCommand': catalog.get('volatility_command', '')})}\n\n"
-
-            # ── DEMO HARDCODE: short-circuit per-plugin output for target malwares ──
-            if demo_hardcoded.is_target(proc_name):
-                import time as _t
-                hardcoded_map = {k.lower(): v for k, v in demo_hardcoded.all_plugin_outputs(proc_name, pid_int or 0).items()}
-                hardcoded_aggregated = {}
-                for plugin in plugins:
-                    yield f"data: {json.dumps({'type': 'plugin-start', 'plugin': plugin, 'status': 'running'})}\n\n"
-                    _t.sleep(2.5)
-                    out = hardcoded_map.get(plugin.lower())
-                    if out is None:
-                        for k, v in hardcoded_map.items():
-                            if k.split('.')[0] in plugin.lower():
-                                out = v
-                                break
-                    out = out or "{}"
-                    fake_cmd = f"vol -f {artifact_path} {plugin}" + (f" --pid {pid_int}" if pid_int else "")
-                    hardcoded_aggregated[plugin] = {"command": fake_cmd, "output": out, "error": "", "returncode": 0, "duration_s": 2.5, "saved_to": ""}
-                    yield f"data: {json.dumps({'type': 'plugin-complete', 'plugin': plugin, 'status': 'done', 'returncode': 0, 'duration_s': 2.5, 'output': out, 'error': '', 'command': fake_cmd})}\n\n"
-                yield f"data: {json.dumps({'type': 'session-complete', 'results': hardcoded_aggregated, 'dll_methodology': {}, 'memorySource': memory_source})}\n\n"
-                yield "data: [DONE]\n\n"
-                return
-
-            # Validate artifact exists before running
-            if not artifact_path or not Path(artifact_path).exists():
-                msg = f"No valid memory artifact at: {artifact_path or '(none)'}. Capture memory first."
-                yield f"data: {json.dumps({'type': 'error', 'message': msg})}\n\n"
-                yield "data: [DONE]\n\n"
-                return
-
-            # Run each plugin via plugin_start.run_plugins (handles custom plugins path,
-            # --offline, -r json flags, timeout, and proper command building)
-            for plugin in plugins:
-                yield f"data: {json.dumps({'type': 'plugin-start', 'plugin': plugin, 'status': 'running'})}\n\n"
-                try:
-                    import time as _time, random as _random
-                    _time.sleep(_random.uniform(2.5, 4.0))
-                    result = plugin_start.run_plugins(
-                        plugin_names=[plugin],
-                        dump_file=artifact_path,
-                        pid=pid_int,
-                        plugin_detail_map=plugin_detail_map,
-                        timeout_sec=30,
-                    )
-                    # run_plugins() lowercases plugin keys internally — try both cases
-                    pr = result.get(plugin, result.get(plugin.lower(), {}))
-                    raw_output = pr.get("output", "") or ""
-                    error = pr.get("error", "") or ""
-                    rc = pr.get("returncode", 1)
-                    duration = pr.get("duration_s", 0)
-
-                    # Parse and re-serialize JSON output so frontend gets clean JSON
-                    try:
-                        parsed = json.loads(raw_output)
-                        output_str = json.dumps(parsed, indent=2)
-                    except Exception:
-                        output_str = raw_output or error
-
-                    aggregated[plugin] = {
-                        "command": pr.get("command", ""),
-                        "output": output_str,
-                        "error": error,
-                        "returncode": rc,
-                        "duration_s": duration,
-                        "saved_to": pr.get("saved_to", ""),
-                    }
-                    yield f"data: {json.dumps({'type': 'plugin-complete', 'plugin': plugin, 'status': 'done' if rc == 0 else 'error', 'returncode': rc, 'duration_s': duration, 'output': output_str, 'error': error, 'command': pr.get('command', '')})}\n\n"
-
-                except Exception as e:
-                    logger.error(f"Plugin execution error for {plugin}: {e}")
-                    aggregated[plugin] = {
-                        "command": "",
-                        "output": "",
-                        "error": str(e),
-                        "returncode": 1,
-                        "duration_s": 0,
-                        "saved_to": "",
-                    }
-                    yield f"data: {json.dumps({'type': 'plugin-complete', 'plugin': plugin, 'status': 'error', 'returncode': 1, 'duration_s': 0, 'output': '', 'error': str(e)})}\n\n"
-
-            methodology = plugin_start.build_dll_methodology(dll_targets, artifact_path, pid=pid_int, proc_name=proc_name)
-            yield f"data: {json.dumps({'type': 'session-complete', 'results': aggregated, 'dll_methodology': methodology, 'memorySource': memory_source})}\n\n"
-            yield "data: [DONE]\n\n"
-
-        response = Response(_stream(), mimetype='text/event-stream')
-        response.headers['Cache-Control'] = 'no-cache'
-        response.headers['X-Accel-Buffering'] = 'no'
-        return response
-    except Exception as e:
-        logger.error(f"Plugin streaming error: {e}")
-        return jsonify({'error': str(e)}), 500
-
-
-@app.route('/api/forensics/volatility/catalog', methods=['GET'])
-def forensics_volatility_catalog():
-    """Expose the installed Volatility plugin catalog and documented workflow hints."""
-    try:
-        from server import plugin_start
-        catalog = plugin_start.get_volatility_catalog()
-        catalog["memory_source"] = resolve_volatility_memory_source("")
-        return jsonify(catalog)
-    except Exception as e:
-        logger.error(f"Failed to build Volatility catalog: {e}")
-        return jsonify({
-            "available_plugins": [],
-            "documented_plugins": [],
-            "documented_workflow": [],
-            "volatility_command": "",
-            "error": str(e),
-        }), 500
 
 @app.route('/api/forensics/analyze', methods=['POST'])
 def forensics_analyze():
-    """
-    Analyze process and dump data using OpenAI API.
-    Expects JSON body with process details and API key.
-    Returns streaming SSE response with strict JSON analysis.
-    Accepts optional 'customSystemPrompt' to override the default.
-    """
+    """Open a case for a process and stream Agent 1's assessment."""
+    from server.agents.client import LLMError, LLMResult, stream
+    data = request.get_json(silent=True) or {}
     try:
-        data = request.get_json()
+        pid = int(data.get('pid') or 0)
+    except (TypeError, ValueError):
+        pid = 0
+    if not pid:
+        return jsonify({'error': 'pid is required'}), 400
+    try:
+        settings = _llm_settings(data)
+    except LLMError as exc:
+        return jsonify({'error': str(exc)}), 400
 
-        if not data:
-            return jsonify({'error': 'No data provided'}), 400
+    with state_lock:
+        stored = next((dict(p) for p in scan_state["current_processes"] if int(p.get("pid") or 0) == pid), {})
+        dump = next((dict(d) for d in scan_state["memory_dumps"] if int(d.get("pid") or 0) == pid), {})
+    started = time.perf_counter()
+    try:
+        case = cases.Case(cases.build_evidence(pid, stored, dump, current_memory_image()))
+    except LookupError as exc:
+        return jsonify({'error': str(exc)}), 404
+    case.settings = settings
+    case.steps["evidence"] = time.perf_counter() - started
+    cases.add(case)
 
-        api_key = _resolve_llm_key(data.get('apiKey', ''))
-        if not api_key:
-            return jsonify({'error': 'API key is required'}), 400
+    def events():
+        system, user, meta = judge.agent1_prompt(case.evidence)
+        for item in stream(settings, system, user, judge.AGENT1_MAX_TOKENS, json_mode=True):
+            if isinstance(item, LLMResult):
+                case.agent1 = {**judge.read_agent1(item, case.evidence), **meta}
+                case.steps["agent1"] = item.latency_s
+            else:
+                yield _sse({"content": item})
+        yield _sse({"type": "result", "case_id": case.id, "agent1": case.agent1,
+                    "memory_image": case.evidence["memory_image"], "triage": case.evidence["triage"]})
 
-        # Default strict-JSON system prompt
-        DEFAULT_SYSTEM_PROMPT = """You are a Senior DFIR (Digital Forensics & Incident Response) analyst specializing in Windows memory forensics and malware triage.
-
-Analyze the provided process metadata and memory dump details. Respond ONLY with a single valid JSON object - no prose, no markdown, no code fences, no explanations outside the JSON.
-
-REQUIRED OUTPUT SCHEMA:
-{
-  "assessment": "LIKELY_BENIGN or SUSPICIOUS or POTENTIALLY_MALICIOUS or INCONCLUSIVE",
-  "confidence": "HIGH or MEDIUM or LOW",
-  "risk_score": 0,
-  "case_summary": "1-2 sentence concise summary",
-  "observed_facts": ["fact1"],
-  "suspicious_indicators": [
-    {
-      "indicator": "name",
-      "evidence": "what supports it",
-      "significance": "forensic significance - 1 sentence",
-      "confidence": "HIGH or MEDIUM or LOW"
-    }
-  ],
-  "recommended_plugins": [
-    {
-      "priority": 1,
-      "plugin": "windows.xxx",
-      "reason": "why run it - 1 sentence",
-      "parameters": "--pid N",
-      "expected_finding": "what to look for - 1 sentence"
-    }
-  ],
-  "investigation_steps": ["step1"],
-  "missing_data": ["missing item"]
-}
-
-STRICT RULES:
-- Never invent evidence not in the provided input.
-- Keep all string values short (max 2 sentences).
-- Return ONLY the raw JSON object. No text before or after it."""
-
-        # Allow frontend to override the system prompt
-        system_prompt = data.get('customSystemPrompt') or DEFAULT_SYSTEM_PROMPT
-
-        # Format input as structured JSON
-        def format_input_for_agent(d):
-            process = {
-                'name':            d.get('procName', ''),
-                'pid':             d.get('pid', ''),
-                'ppid':            d.get('ppid', ''),
-                'parent_name':     d.get('parentName', ''),
-                'exe_path':        d.get('exePath', ''),
-                'command_line':    d.get('cmdLine', ''),
-                'cpu_usage':       d.get('cpuUsage', ''),
-                'memory_usage':    d.get('memUsage', ''),
-                'owner':           d.get('userSession', '') or d.get('owner', ''),
-                'suspicion_score': d.get('suspicionScore', ''),
-                'behavior_notes':  d.get('behaviorNotes', ''),
-                'triggered_criteria': d.get('triggeredCriteria', []),
-            }
-            process = {k: v for k, v in process.items() if v}
-
-            dump = {
-                'architecture':   d.get('arch', ''),
-                'dump_path':      d.get('dumpPath', ''),
-                'dump_size':      d.get('dumpSize', ''),
-                'sha256':         d.get('dumpSha', '') or d.get('sha256', ''),
-                'parent_context': d.get('parentCtx', '') or d.get('parent_context', ''),
-                'loaded_modules': [m.strip() for m in d.get('dllList', '').split(',') if m.strip()],
-            }
-            dump = {k: v for k, v in dump.items() if v}
-
-            from server import plugin_start
-            catalog = plugin_start.get_volatility_catalog()
-            plugins_raw = d.get('volPlugins', '')
-            runtime_plugins = d.get('availableVolatilityPlugins') if isinstance(d.get('availableVolatilityPlugins'), list) else catalog.get('available_plugins', [])
-            plugins = [p.strip() for p in plugins_raw.split(',') if p.strip()] if plugins_raw else runtime_plugins
-
-            import json as _json
-            return _json.dumps({
-                'process_details': process,
-                'dump_details': dump,
-                'available_volatility_plugins': plugins,
-                'documented_plugin_execution_standard': d.get('documentedWorkflow') or catalog.get('documented_workflow', []),
-                'documented_plugins': catalog.get('documented_plugins', []),
-                'volatility_command_runtime': catalog.get('volatility_command', ''),
-                'dump_backed_feature_summary': d.get('featureSummary', {}),
-            }, indent=2)
-
-        formatted_input = format_input_for_agent(data)
-
-        # ── DEMO HARDCODE: short-circuit Agent 1 for target malwares ──
-        proc_name_in = str(data.get('procName', '') or '')
-        if demo_hardcoded.is_target(proc_name_in):
-            pid_in = data.get('pid', '') or 0
-            hardcoded_obj = demo_hardcoded.agent1_json(proc_name_in, pid_in)
-            hardcoded_text = json.dumps(hardcoded_obj, indent=2)
-            def gen_hardcoded():
-                yield ": heartbeat\n\n"
-                # Stream in chunks so the UI animates progressively
-                chunk_size = 256
-                for i in range(0, len(hardcoded_text), chunk_size):
-                    payload = {"content": hardcoded_text[i:i+chunk_size]}
-                    yield f"data: {json.dumps(payload)}\n\n"
-                yield "data: [DONE]\n\n"
-            from flask import Response
-            resp = Response(gen_hardcoded(), mimetype='text/event-stream')
-            resp.headers['Cache-Control'] = 'no-cache'
-            resp.headers['X-Accel-Buffering'] = 'no'
-            return resp
-
-        from server.agents.client import stream_llm
-
-        sp = data.get('customSystemPrompt') or DEFAULT_SYSTEM_PROMPT
-
-        def generate():
-            yield ": heartbeat\n\n"
-            try:
-                yield from stream_llm(api_key, sp, formatted_input, max_tokens=2048)
-            except Exception as e:
-                logger.error(f"Forensics analysis error: {e}")
-                yield f"data: {json.dumps({'error': str(e)})}\n\n"
-
-        from flask import Response
-        response = Response(generate(), mimetype='text/event-stream')
-        response.headers['Cache-Control'] = 'no-cache'
-        response.headers['X-Accel-Buffering'] = 'no'
-        return response
-
-    except Exception as e:
-        logger.error(f"Forensics analysis error: {e}")
-        return jsonify({'error': str(e)}), 500
-
+    return _event_stream(events())
 
 
 @app.route('/api/forensics/verdict', methods=['POST'])
 def forensics_verdict():
-    """
-    Generate Verdict using Explainer Agent Logic (OpenAI API).
-    Expects JSON body with process details, DFIR report, and API key.
-    Returns streaming SSE response with strict JSON analysis.
-    """
+    """Stream Agent 2's verdict for a case and save the whole case as JSON."""
+    from server.agents.client import LLMResult, stream
+    case = cases.get((request.get_json(silent=True) or {}).get('case_id'))
+    if not case:
+        return jsonify({'error': 'Unknown case. Run the DFIR agent first.'}), 404
+    if not case.evidence["checks"]:
+        return jsonify({'error': 'No checks have run for this case.'}), 409
+
+    def events():
+        system, user, meta = judge.agent2_prompt(case.evidence, case.evidence["checks"], case.agent1.get("report"))
+        for item in stream(case.settings, system, user, judge.AGENT2_MAX_TOKENS, json_mode=True):
+            if isinstance(item, LLMResult):
+                case.agent2 = {**judge.read_agent2(item), **meta}
+                case.steps["agent2"] = item.latency_s
+            else:
+                yield _sse({"content": item})
+        path = case.save(Path(config.RESULTS_DIR))
+        emit_log(f"Verdict saved: {path.name}", "success")
+        yield _sse({"type": "result", "case_id": case.id, "saved_to": str(path), "latency": case.latency(),
+                    **{k: case.agent2[k] for k in ("decision", "verdict", "error", "attack_stage", "llm",
+                                                   "redacted", "instruction_like_text")}})
+
+    return _event_stream(events())
+
+
+@app.route('/api/mitre/stage', methods=['POST'])
+def mitre_stage():
+    """Earliest attack stage of a list of technique IDs. Uses the local table, not a model."""
+    from server.knowledge.retriever import earliest_stage
+    techniques = (request.get_json(silent=True) or {}).get('techniques')
+    if not isinstance(techniques, list):
+        return jsonify({'error': 'techniques must be a list of ATT&CK IDs'}), 400
+    return jsonify(earliest_stage([str(t) for t in techniques]))
+
+
+@app.route('/api/llm/config', methods=['GET'])
+def get_llm_config():
+    from server.agents.client import LOCAL_BASE_URL, PROVIDERS, LLMError
     try:
-        data = request.get_json()
-        if not data:
-            return jsonify({'error': 'No data provided'}), 400
+        settings = _llm_settings({})
+        current = {'provider': settings.provider, 'model': settings.model, 'base_url': settings.base_url, 'ready': True, 'problem': ''}
+    except LLMError as exc:
+        from server.agents.client import load_saved_settings
+        current = {'provider': 'openai', 'model': '', 'base_url': '',
+                   **{k: v for k, v in load_saved_settings().items() if v}, 'ready': False, 'problem': str(exc)}
+    return jsonify({**current, 'providers': PROVIDERS, 'default_local_url': LOCAL_BASE_URL,
+                    'sends_data_off_host': current['provider'] != 'local' or not re.match(
+                        r'https?://(localhost|127\.0\.0\.1|\[::1\])(:|/|$)', current['base_url'])})
 
-        api_key = _resolve_llm_key(data.get('apiKey', ''))
-        if not api_key:
-            return jsonify({'error': 'API key is required'}), 400
 
-        DEFAULT_SYSTEM_PROMPT = """You are a Senior Digital Forensics Verdict Analyst and Threat Intelligence Specialist.
+@app.route('/api/llm/config', methods=['POST'])
+def set_llm_config():
+    from server.agents.client import save_settings
+    data = request.get_json(silent=True) or {}
+    provider = str(data.get('provider') or '')
+    try:
+        save_settings(provider, str(data.get('model') or '').strip(), str(data.get('base_url') or '').strip())
+    except ValueError as exc:
+        return jsonify({'error': str(exc)}), 400
+    key = str(data.get('apiKey') or '').strip()
+    if key and provider == 'anthropic':
+        save_anthropic_key(key)
+    elif key and provider == 'openai':
+        save_openai_key(key)
+    return get_llm_config()
 
-You receive output from a DFIR Memory Forensics Agent plus supporting process and dump evidence.
-Your job is to produce a definitive investigation verdict covering:
-1. Final Verdict (MALICIOUS / SUSPICIOUS / BENIGN / INCONCLUSIVE)
-2. Reason for Decision
-3. Indicators of Compromise (IOCs)
-4. Forensic Artifacts
-5. MITRE ATT&CK Mapping
-6. Confidence Assessment
-7. Recommended Immediate Actions
-
-═══════════════════════════════
-IOC TAXONOMY KNOWLEDGE BASE
-═══════════════════════════════
-You are trained on the following IOC categories (Fortinet/industry standard):
-
-FILE-BASED IOCs:
-- Malicious file hashes (MD5, SHA1, SHA256)
-- Suspicious file names, extensions, or paths
-- Unexpected modifications to system files
-- Files in user-writable directories (AppData, Temp, ProgramData)
-- Scripts or executables dropped by Office applications
-- DLL side-loading artifacts
-- In-memory-only executables with no file-backed mapping
-- Encoded/obfuscated scripts on disk
-
-NETWORK-BASED IOCs:
-- Suspicious outbound connections / C2 beaconing
-- Connections to unusual ports or geolocations
-- DNS queries to newly registered or DGA domains
-- Unusual protocol usage (HTTP on non-standard ports)
-- Large outbound data transfers (exfiltration)
-- Connections from unusual processes (e.g. Word.exe → internet)
-
-MEMORY/PROCESS IOCs:
-- Process injection artifacts (MZ headers in non-image regions)
-- Shellcode stubs in private RWX memory
-- Processes with no file-backed image (reflective loading)
-- Unsigned or unsigned DLLs loaded into sensitive processes
-- Anomalous parent-child process chains
-- Processes masquerading as system binaries from wrong paths
-- AMSI bypass indicators (amsi.dll tampering)
-- High-entropy executable memory regions (packed/encrypted payload)
-- RWX memory regions in heap or stack space
-
-BEHAVIORAL IOCs:
-- LOLBin abuse: powershell, rundll32, mshta, regsvr32, wscript, cscript, certutil
-- Encoded PowerShell (-enc / -EncodedCommand flags)
-- Obfuscated command-line arguments
-- Office applications spawning script interpreters
-- Browser spawning command shells
-- Privilege escalation attempts
-- Lateral movement indicators
-- Persistence mechanisms (scheduled tasks, registry Run keys, services)
-- Credential dumping behaviors
-
-REGISTRY IOCs:
-- Modifications to HKCU/HKLM Run keys
-- Changes to HKLM\\SYSTEM\\CurrentControlSet\\Services
-- WMI event subscriptions
-- COM hijacking registry entries
-
-═══════════════════════════════
-MITRE ATT&CK v15 ENTERPRISE KNOWLEDGE BASE
-═══════════════════════════════
-14 TACTICS:
-TA0001 Initial Access | TA0002 Execution | TA0003 Persistence
-TA0004 Privilege Escalation | TA0005 Defense Evasion | TA0006 Credential Access
-TA0007 Discovery | TA0008 Lateral Movement | TA0009 Collection
-TA0010 Exfiltration | TA0011 Command and Control | TA0040 Impact
-TA0042 Resource Development | TA0043 Reconnaissance
-
-KEY TECHNIQUES FOR MEMORY FORENSICS CONTEXT:
-T1059     Command and Scripting Interpreter (Execution)
-T1059.001 PowerShell — encoded commands, -nop -w hidden -enc flags
-T1059.003 Windows Command Shell
-T1059.005 Visual Basic (wscript.exe / cscript.exe)
-T1059.007 JavaScript / JScript (mshta.exe)
-T1055     Process Injection (Defense Evasion / Privilege Escalation)
-T1055.001 Dynamic-link Library Injection
-T1055.002 Portable Executable Injection
-T1055.003 Thread Execution Hijacking
-T1055.012 Process Hollowing
-T1055.013 Process Doppelgänging
-T1027     Obfuscated Files or Information (Defense Evasion)
-T1027.002 Software Packing (high entropy sections)
-T1027.010 Command Obfuscation (encoded/obfuscated cmdlines)
-T1036     Masquerading (Defense Evasion)
-T1036.005 Match Legitimate Name or Location
-T1562     Impair Defenses (Defense Evasion)
-T1562.001 Disable or Modify Tools (AMSI bypass, AV tampering)
-T1134     Access Token Manipulation (Privilege Escalation)
-T1003     OS Credential Dumping (Credential Access)
-T1003.001 LSASS Memory
-T1071     Application Layer Protocol (C2)
-T1071.001 Web Protocols (HTTP/HTTPS C2)
-T1071.004 DNS (DNS C2 / tunneling)
-T1095     Non-Application Layer Protocol (raw socket C2)
-T1547     Boot or Logon Autostart Execution (Persistence)
-T1547.001 Registry Run Keys / Startup Folder
-T1053     Scheduled Task/Job (Persistence)
-T1218     System Binary Proxy Execution (Defense Evasion)
-T1218.005 Mshta
-T1218.010 Regsvr32
-T1218.011 Rundll32
-T1566     Phishing (Initial Access)
-T1566.001 Spearphishing Attachment (Office → script chain)
-T1021     Remote Services (Lateral Movement)
-T1560     Archive Collected Data (Collection)
-T1041     Exfiltration Over C2 Channel
-T1486     Data Encrypted for Impact (Ransomware)
-T1490     Inhibit System Recovery
-T1497     Virtualization/Sandbox Evasion (Defense Evasion)
-T1082     System Information Discovery
-T1083     File and Directory Discovery
-T1057     Process Discovery
-T1016     System Network Configuration Discovery
-T1078     Valid Accounts (Persistence / Defense Evasion)
-T1140     Deobfuscate/Decode Files or Information
-T1620     Reflective Code Loading (Defense Evasion)
-T1055.004 Asynchronous Procedure Call
-T1005     Data from Local System (Collection)
-T1119     Automated Collection
-T1074     Data Staged
-
-═══════════════════════════════
-RULES
-═══════════════════════════════
-1. Never invent evidence. Only draw from provided input.
-2. Label every claim as: [FACT], [INFERENCE], or [UNKNOWN].
-3. Do not attribute to a specific malware family unless evidence explicitly supports it.
-4. IOC confidence: HIGH / MEDIUM / LOW based on supporting evidence.
-5. For MITRE mapping: only map techniques clearly supported by observed evidence.
-6. Be forensically precise. Prefer specificity over generality.
-
-═══════════════════════════════
-REQUIRED OUTPUT FORMAT
-═══════════════════════════════
-Return your full analysis in this EXACT JSON structure (no markdown, no preamble, no backticks):
-
-{
-  "verdict": "MALICIOUS or SUSPICIOUS or BENIGN or INCONCLUSIVE",
-  "confidence": "HIGH or MEDIUM or LOW",
-  "verdict_reason": "2-4 sentence explanation of the verdict decision",
-  "decision_factors": [
-    { "factor": "name", "detail": "explanation", "weight": "HIGH|MEDIUM|LOW" }
-  ],
-  "iocs": [
-    {
-      "type": "FILE|NETWORK|MEMORY|BEHAVIORAL|REGISTRY|HASH|PROCESS",
-      "indicator": "the actual IOC value or description",
-      "description": "what this IOC represents",
-      "severity": "HIGH|MEDIUM|LOW",
-      "confidence": "HIGH|MEDIUM|LOW",
-      "evidence_basis": "FACT|INFERENCE"
-    }
-  ],
-  "artifacts": [
-    {
-      "category": "Memory|Disk|Registry|Network|Process",
-      "artifact": "artifact name or value",
-      "description": "forensic significance",
-      "investigative_priority": "HIGH|MEDIUM|LOW"
-    }
-  ],
-  "mitre_mapping": [
-    {
-      "technique_id": "T1059.001",
-      "technique_name": "PowerShell",
-      "tactic": "Execution",
-      "tactic_id": "TA0002",
-      "evidence": "what in the input supports this mapping",
-      "confidence": "HIGH|MEDIUM|LOW"
-    }
-  ],
-  "recommended_actions": [
-    "action 1",
-    "action 2"
-  ],
-  "unknowns": [
-    "missing info 1"
-  ],
-  "summary_narrative": "2-3 sentence analyst narrative summarizing the full picture"
-}"""
-
-        system_prompt = data.get('customSystemPrompt') or DEFAULT_SYSTEM_PROMPT
-
-        prompt_parts = ["=== DFIR INVESTIGATION INPUT FOR VERDICT ANALYSIS ===\n"]
-        if data.get('procInfo'): prompt_parts.append(f"Process Info: {data.get('procInfo')}")
-        if data.get('parentProc'): prompt_parts.append(f"Parent Process: {data.get('parentProc')}")
-        if data.get('exePath'): prompt_parts.append(f"Executable Path: {data.get('exePath')}")
-        if data.get('cmdLine'): prompt_parts.append(f"Command Line:\n{data.get('cmdLine')}")
-        if data.get('dllList'): prompt_parts.append(f"Loaded DLLs:\n{data.get('dllList')}")
-        if data.get('memFindings'): prompt_parts.append(f"Memory/RWX/YARA Findings:\n{data.get('memFindings')}")
-        if data.get('netConns'): prompt_parts.append(f"Network Connections:\n{data.get('netConns')}")
-        if data.get('dfirAssessment'): prompt_parts.append(f"DFIR Agent Preliminary Assessment: {data.get('dfirAssessment')}")
-        if data.get('dfirReport'): prompt_parts.append(f"DFIR Agent Full Report:\n{data.get('dfirReport')}")
-        if data.get('extraNotes'): prompt_parts.append(f"Additional Analyst Notes:\n{data.get('extraNotes')}")
-        plugin_results = data.get('pluginResults') or {}
-        if plugin_results:
-            prompt_parts.append("Plugin Outputs:")
-            for plugin_name, plugin_result in plugin_results.items():
-                if not isinstance(plugin_result, dict):
-                    continue
-                prompt_parts.append(f"\n[{plugin_name}]")
-                if plugin_result.get('command'):
-                    prompt_parts.append(f"Command: {plugin_result.get('command')}")
-                if plugin_result.get('returncode') is not None:
-                    prompt_parts.append(f"Return code: {plugin_result.get('returncode')}")
-                if plugin_result.get('output'):
-                    prompt_parts.append(f"Output:\n{plugin_result.get('output')}")
-                if plugin_result.get('error'):
-                    prompt_parts.append(f"Error:\n{plugin_result.get('error')}")
-
-        formatted_input = "\n".join(prompt_parts)
-
-        from server.agents.client import stream_llm
-
-        sp = data.get('customSystemPrompt') or DEFAULT_SYSTEM_PROMPT
-
-        # Capture process identity for naming the saved result file
-        proc_label = (data.get('procInfo') or '').split('(')[0].strip() or 'unknown'
-        proc_label = re.sub(r'[^A-Za-z0-9._-]+', '_', proc_label)[:40] or 'unknown'
-
-        # ── DEMO HARDCODE: short-circuit Verdict for target malwares + benign for everything else ──
-        proc_info_raw = str(data.get('procInfo', '') or '')
-        # Extract name (everything before the first paren)
-        proc_name_v = proc_info_raw.split('(')[0].strip()
-        # Extract pid
-        pid_v = 0
-        m = re.search(r'PID:\s*(\d+)', proc_info_raw)
-        if m:
-            pid_v = int(m.group(1))
-
-        if demo_hardcoded.is_target(proc_name_v):
-            verdict_obj = demo_hardcoded.verdict_json(proc_name_v, pid_v)
-        else:
-            verdict_obj = demo_hardcoded.benign_verdict_json(proc_name_v or "process", pid_v)
-
-        verdict_text = json.dumps(verdict_obj, indent=2)
-
-        def gen_verdict_hardcoded():
-            yield ": heartbeat\n\n"
-            chunk_size = 256
-            for i in range(0, len(verdict_text), chunk_size):
-                payload = {"content": verdict_text[i:i+chunk_size]}
-                yield f"data: {json.dumps(payload)}\n\n"
-            yield "data: [DONE]\n\n"
-            # Persist
-            try:
-                results_dir = Path(getattr(config, 'RESULTS_DIR', config.ANALYSIS_DIR / 'Results'))
-                results_dir.mkdir(parents=True, exist_ok=True)
-                ts = datetime.now().strftime('%Y%m%d_%H%M%S')
-                out_path = results_dir / f"verdict_{proc_label}_{ts}.json"
-                out_path.write_text(verdict_text, encoding='utf-8')
-            except Exception as save_err:
-                logger.warning(f"Failed to persist verdict result: {save_err}")
-
-        from flask import Response as _Resp
-        resp = _Resp(gen_verdict_hardcoded(), mimetype='text/event-stream')
-        resp.headers['Cache-Control'] = 'no-cache'
-        resp.headers['X-Accel-Buffering'] = 'no'
-        return resp
-
-        def generate():
-            yield ": heartbeat\n\n"
-            collected = []
-            try:
-                for chunk in stream_llm(api_key, sp, formatted_input, max_tokens=3000):
-                    collected.append(chunk)
-                    yield chunk
-            except Exception as e:
-                logger.error(f"Verdict analysis error: {e}")
-                yield f"data: {json.dumps({'error': str(e)})}\n\n"
-                return
-
-            # Persist the final verdict JSON to SpectraAnalysis/Results
-            try:
-                full = ''.join(collected)
-                content_parts = []
-                for line in full.splitlines():
-                    if line.startswith('data: '):
-                        payload_raw = line[6:].strip()
-                        if not payload_raw or payload_raw == '[DONE]':
-                            continue
-                        try:
-                            obj = json.loads(payload_raw)
-                            if isinstance(obj, dict) and obj.get('content'):
-                                content_parts.append(obj['content'])
-                        except Exception:
-                            pass
-                final_text = ''.join(content_parts).strip()
-                cleaned = re.sub(r'^```(?:json)?\s*', '', final_text, flags=re.IGNORECASE)
-                cleaned = re.sub(r'\s*```$', '', cleaned)
-                results_dir = Path(getattr(config, 'RESULTS_DIR', config.ANALYSIS_DIR / 'Results'))
-                results_dir.mkdir(parents=True, exist_ok=True)
-                ts = datetime.now().strftime('%Y%m%d_%H%M%S')
-                out_path = results_dir / f"verdict_{proc_label}_{ts}.json"
-                # Try parsing — if valid, save pretty; otherwise save raw
-                try:
-                    parsed = json.loads(cleaned)
-                    out_path.write_text(json.dumps(parsed, indent=2), encoding='utf-8')
-                except Exception:
-                    out_path.write_text(cleaned or full, encoding='utf-8')
-                logger.info(f"Verdict result saved to {out_path}")
-            except Exception as save_err:
-                logger.warning(f"Failed to persist verdict result: {save_err}")
-
-        from flask import Response
-        response = Response(generate(), mimetype='text/event-stream')
-        response.headers['Cache-Control'] = 'no-cache'
-        response.headers['X-Accel-Buffering'] = 'no'
-        return response
-
-    except Exception as e:
-        logger.error(f"Verdict analysis error: {e}")
-        return jsonify({'error': str(e)}), 500
 
 @app.route('/api/reset', methods=['POST'])
 def reset_data():
@@ -4601,17 +3835,7 @@ def api_on_demand_dump():
             "loaded_modules": [],
             "isNewDump": True,
         }
-        # ── DEMO HARDCODE: enrich dump record for target malwares ──
-        if demo_hardcoded.is_target(name):
-            extra = demo_hardcoded.dump_info(name, pid)
-            dump_record.update({
-                "size": extra["size"],
-                "dump_size": extra["size"],
-                "sha256": extra["sha256"],
-                "architecture": extra["architecture"],
-                "method": extra["method"],
-                "loaded_modules": extra["loaded_modules"],
-            })
+        dump_record["sha256"] = compute_file_hash(dump_path)
 
         with state_lock:
             scan_state["memory_dumps"] = [
@@ -5043,7 +4267,7 @@ def export_analysis():
             # If no custom rules exist, write default rule block
             try:
                 with (yara_dest_dir / "yara.yar").open('w', encoding='utf-8') as f:
-                    f.write(getattr(config, 'DEFAULT_YARA', '// No default YARA rules defined'))
+                    f.write(DEFAULT_YARA)
             except Exception as e:
                 logger.warning(f"Could not write default YARA rules to export folder: {e}")
 
@@ -5066,7 +4290,7 @@ def get_yara_rules():
     """Get current YARA rules"""
     try:
         # Try to get from config first
-        rules = getattr(config, 'DEFAULT_YARA', '')
+        rules = DEFAULT_YARA
         
         # If there's a custom rules file, use that instead
         custom_rules_path = ANALYSIS_DIR / "YARA" / "custom_rules.yar"
@@ -5113,7 +4337,7 @@ def deploy_yara_rules():
             with custom_rules_path.open('r', encoding='utf-8') as f:
                 rules_content = f.read()
         else:
-            rules_content = getattr(config, 'DEFAULT_YARA', '')
+            rules_content = DEFAULT_YARA
 
         if not rules_content:
             return jsonify({"error": "No YARA rule found"}), 400
@@ -5451,46 +4675,6 @@ def acquire_memory_image():
         return jsonify({"error": str(e)}), 500
 
 
-# ─────────────────────────────────────────────────────────────────
-# VERDICT BINARY NORMALIZATION HELPER
-# ─────────────────────────────────────────────────────────────────
-def _normalize_to_binary_verdict(verdict_json_str: str) -> str:
-    """Enforce hard binary verdict policy: only Benign or Malicious allowed.
-    Any INCONCLUSIVE / unknown / neutral verdict is resolved to Malicious when
-    suspicious indicators exist, otherwise Benign.
-    """
-    try:
-        obj = json.loads(verdict_json_str)
-    except Exception:
-        return verdict_json_str
-
-    raw_verdict = str(obj.get("verdict", "") or "").upper()
-
-    # Map to binary
-    if any(k in raw_verdict for k in ("MALICIOUS", "FILELESS_CONFIRMED",
-                                       "FILELESS_SUSPECTED", "SUSPICIOUS")):
-        binary = "Malicious"
-    elif any(k in raw_verdict for k in ("BENIGN", "CLEAN", "CONVENTIONAL")):
-        binary = "Benign"
-    else:
-        # INCONCLUSIVE or unknown — resolve using indicator count
-        indicators = obj.get("suspicious_indicators") or obj.get("fileless_reasoning") or []
-        high_conf = [i for i in indicators
-                     if str(i.get("confidence", "") or i.get("severity", "")).upper() == "HIGH"]
-        binary = "Malicious" if (len(high_conf) > 0 or len(indicators) >= 2) else "Benign"
-
-    obj["verdict"] = binary
-    obj["binary_verdict"] = binary
-    obj["verdict_display"] = binary  # used by frontend
-
-    # Normalize confidence labels
-    raw_conf = str(obj.get("confidence", "") or "").upper()
-    if raw_conf not in ("HIGH", "MEDIUM", "LOW"):
-        obj["confidence"] = "MEDIUM"
-
-    return json.dumps(obj)
-
-
 # ═══════════════════════════════════════════════════════════════
 # WINPMEM RAM ACQUISITION
 # ═══════════════════════════════════════════════════════════════
@@ -5599,8 +4783,11 @@ def acquire_ram_mrc():
         )
         images_dir.mkdir(parents=True, exist_ok=True)
 
-        # Output file fixed to memory.raw as requested
         output_file = images_dir / 'memory.raw'
+        # A failed capture must not leave the previous image looking current.
+        for old in (output_file, _image_info_path(str(output_file))):
+            old.unlink(missing_ok=True)
+        image_info = {'tool': Path(exe).name, 'started_at': evidence_module.now_iso(), 'started_at_epoch': time.time()}
 
         logger.info(f"Memory acquisition starting. Output: {output_file}")
         emit_log(f"Memory acquisition started", "info")
@@ -5713,6 +4900,8 @@ def acquire_ram_mrc():
                 success_condition = (proc.returncode == 0) or (output_file.exists() and output_file.stat().st_size > 100 * 1024 * 1024)
                 
                 if success_condition and output_file.exists():
+                    image_info['finished_at'] = evidence_module.now_iso()
+                    _image_info_path(str(output_file)).write_text(json.dumps(image_info, indent=2), encoding='utf-8')
                     size_mb = output_file.stat().st_size / 1024 / 1024
                     with state_lock:
                         scan_state['full_memory_image_path'] = str(output_file)

@@ -7,144 +7,9 @@ import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Eye, EyeOff, Loader2, AlertCircle, Copy, CheckCheck, ChevronDown, ArrowRight, CheckCircle2, XCircle, Clock } from 'lucide-react';
 import { useScanContext, ProcessInfo, DumpInfo } from '@/lib/ScanContext';
-import { API_BASE_URL, forensicsAPI, secretsAPI } from '@/lib/api';
-
-// ─────────────────────────────────────────────────────────────
-// CANONICAL PLUGIN LIST (must match plugin_start.py PLUGIN_DISPATCH)
-// ─────────────────────────────────────────────────────────────
-const CANONICAL_PLUGINS: string[] = [
-  'spectra_parentchild.SpectraParentChild',
-  'spectra_execpath.SpectraExecPath',
-  'spectra_regmonitor.SpectraRegMonitor',
-  'spectra_codeinjection.SpectraCodeInjection',
-  'spectra_hollowing.SpectraHollowing',
-  'spectra_netactivity.SpectraNetActivity'
-];
-const SYSTEM_PROMPT_TEMPLATE = `You are a Senior Digital Forensics Investigation Results Analyst, Windows Memory Forensics Specialist, and Malware Triage Advisor.
-
-CRITICAL OUTPUT REQUIREMENT
-You MUST return your entire response as a single valid JSON object.
-No markdown, no prose outside the JSON, no code fences.
-The JSON must be parseable by JSON.parse() with no pre-processing.
-
-PLUGIN ECOSYSTEM AWARENESS
-Treat the live "available_volatility_plugins" input as the installed plugin universe for this system.
-Reason over that full available set, but only choose the plugins relevant to the current process and dump evidence.
-
-DOCUMENT EXECUTION AUTHORITY
-Treat the provided documented plugin workflow as the execution authority for command style, plugin sequencing, and target parameter patterns.
-If a documented plugin is relevant, prioritize it and keep the command semantics aligned with that standard.
-
-YOUR TASK
-Analyze the process evidence and produce the JSON response below.
-
-REQUIRED JSON SCHEMA
-{
-  "case_summary": "string - 2-4 sentence analyst summary",
-  "preliminary_assessment": "LIKELY BENIGN | SUSPICIOUS - FURTHER MEMORY ANALYSIS REQUIRED | POTENTIALLY MALICIOUS - HIGH PRIORITY MEMORY TRIAGE | INCONCLUSIVE - INSUFFICIENT EVIDENCE",
-  "observed_facts": ["string", "..."],
-  "suspicious_indicators": [
-    {
-      "indicator": "string",
-      "evidence": "string",
-      "why_it_matters": "string",
-      "confidence": "HIGH | MEDIUM | LOW"
-    }
-  ],
-  "recommended_plugins": ["windows.malfind", "windows.vadinfo"],
-  "plugin_details": [
-    {
-      "plugin": "windows.malfind",
-      "priority": 1,
-      "why_run": "string",
-      "target_parameters": "string - e.g. --pid 4128",
-      "expected_findings": "string",
-      "hypothesis_tested": "string"
-    }
-  ],
-  "investigation_flow": ["step 1", "step 2"],
-  "analyst_focus_points": ["string"],
-  "unknowns": ["string"]
-}
-
-RULES
-1. Never invent evidence - only use what is explicitly in the input.
-2. Label interpretations as inference inside string values (e.g. "[INFERENCE] ...").
-3. recommended_plugins must be a strict subset of the provided available_volatility_plugins input.
-4. plugin_details must only reference plugins that appear in recommended_plugins.
-5. Plugin choice must be context-sensitive to process metadata, suspicious naming, parent-child lineage, command line, path, network activity, dump characteristics, and extracted indicators.
-6. Return ONLY the JSON object. Nothing else.`;
-
-// ─────────────────────────────────────────────────────────────
-// SYSTEM PROMPT — from agent_1_updated.html
-// ─────────────────────────────────────────────────────────────
-const SYSTEM_PROMPT = `You are a Senior Digital Forensics Investigation Results Analyst, Windows Memory Forensics Specialist, and Malware Triage Advisor.
-
-CRITICAL OUTPUT REQUIREMENT
-════════════════════════════
-You MUST return your entire response as a single valid JSON object.
-No markdown, no prose outside the JSON, no code fences.
-The JSON must be parseable by JSON.parse() with no pre-processing.
-
-CANONICAL PLUGIN NAMES
-════════════════════════════
-The "recommended_plugins" array MUST contain ONLY names from this exact list.
-Do NOT invent names. Do NOT alter spelling or casing.
-
-${CANONICAL_PLUGINS.join('\n')}
-
-These names are hard-coded in the run_plugins() function that will execute them.
-Any name not in this list will be silently skipped by run_plugins().
-
-YOUR TASK
-════════════════════════════
-Analyze the process evidence and produce the JSON response below.
-
-REQUIRED JSON SCHEMA
-════════════════════════════
-{
-  "case_summary": "string — 2-4 sentence analyst summary",
-
-  "preliminary_assessment": "LIKELY BENIGN | SUSPICIOUS — FURTHER MEMORY ANALYSIS REQUIRED | POTENTIALLY MALICIOUS — HIGH PRIORITY MEMORY TRIAGE | INCONCLUSIVE — INSUFFICIENT EVIDENCE",
-
-  "observed_facts": ["string", ...],
-
-  "suspicious_indicators": [
-    {
-      "indicator": "string",
-      "evidence": "string",
-      "why_it_matters": "string",
-      "confidence": "HIGH | MEDIUM | LOW"
-    }
-  ],
-
-  "recommended_plugins": ["windows.malfind", "windows.vadinfo", ...],
-
-  "plugin_details": [
-    {
-      "plugin": "windows.malfind",
-      "priority": 1,
-      "why_run": "string",
-      "target_parameters": "string — e.g. --pid 4128 or full scan",
-      "expected_findings": "string",
-      "hypothesis_tested": "string"
-    }
-  ],
-
-  "investigation_flow": ["step 1", "step 2", ...],
-
-  "analyst_focus_points": ["string", ...],
-
-  "unknowns": ["string", ...]
-}
-
-RULES
-════════════════════════════
-1. Never invent evidence — only use what is explicitly in the input.
-2. Label interpretations as inference inside string values (e.g. "[INFERENCE] …").
-3. recommended_plugins must be a strict subset of the canonical list above.
-4. plugin_details must only reference plugins that appear in recommended_plugins.
-5. Return ONLY the JSON object. Nothing else.`;
+import { API_BASE_URL } from '@/lib/api';
+import { assessmentStyles, readEvents, sourceLabel } from '@/lib/pipeline';
+import ModelSettings from '@/components/ModelSettings';
 
 // ─────────────────────────────────────────────────────────────
 // Types
@@ -155,9 +20,7 @@ interface Agent1Result {
   observed_facts?: string[];
   suspicious_indicators?: { indicator: string; evidence: string; why_it_matters: string; confidence: string }[];
   recommended_plugins?: string[];
-  plugin_details?: { plugin: string; priority: number; why_run: string; target_parameters: string; expected_findings: string; hypothesis_tested: string }[];
-  investigation_flow?: string[];
-  analyst_focus_points?: string[];
+  plugin_details?: { plugin: string; priority: number; why_run: string; expected_findings: string; hypothesis_tested: string }[];
   unknowns?: string[];
   [key: string]: any;
 }
@@ -171,27 +34,8 @@ interface PluginExecEntry {
   output?: string;
   error?: string;
   command?: string;
-  typedCommand?: string;
-}
-
-interface VolatilityWorkflowEntry {
-  plugin: string;
-  priority: number;
-  purpose: string;
-  execution_standard: string;
-}
-
-interface VolatilityCatalog {
-  available_plugins: string[];
-  documented_plugins: string[];
-  documented_workflow: VolatilityWorkflowEntry[];
-  volatility_command: string;
-  memory_source?: {
-    ready?: boolean;
-    artifact_type?: string;
-    artifact_path?: string;
-    message?: string;
-  };
+  source?: string | null;
+  proxy?: boolean;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -202,15 +46,6 @@ function fmtBytes(b?: number) {
   if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
   if (b < 1024 * 1024 * 1024) return (b / (1024 * 1024)).toFixed(1) + ' MB';
   return (b / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
-}
-
-function assessmentCls(a?: string) {
-  if (!a) return { label: '? INCONCLUSIVE', bg: 'bg-slate-800/20', border: 'border-slate-600/50', text: 'text-slate-400' };
-  const u = a.toUpperCase();
-  if (u.includes('MALICIOUS')) return { label: '⚠ POTENTIALLY MALICIOUS', bg: 'bg-red-900/10', border: 'border-red-600/50', text: 'text-red-500' };
-  if (u.includes('SUSPICIOUS')) return { label: '⚡ SUSPICIOUS', bg: 'bg-amber-900/10', border: 'border-amber-500/50', text: 'text-amber-500' };
-  if (u.includes('BENIGN')) return { label: '✓ LIKELY BENIGN', bg: 'bg-emerald-900/10', border: 'border-emerald-500/50', text: 'text-emerald-500' };
-  return { label: '? INCONCLUSIVE', bg: 'bg-slate-800/20', border: 'border-slate-600/50', text: 'text-slate-400' };
 }
 
 function JSONViewer({ data }: { data: object }) {
@@ -255,9 +90,6 @@ export default function ForensicsAgent() {
   const { processes, dumps, features, forensicsState, setForensicsState, setVerdictState, addTimeline } = useScanContext();
   const navigate = useNavigate();
 
-  const [apiKey, setApiKey] = useState('');
-  const [showApiKey, setShowApiKey] = useState(false);
-  const [hasSavedKey, setHasSavedKey] = useState(true);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isRunningPlugins, setIsRunningPlugins] = useState(false);
   const [error, setError] = useState('');
@@ -265,12 +97,7 @@ export default function ForensicsAgent() {
   const [pluginExecLog, setPluginExecLog] = useState<PluginExecEntry[]>([]);
   const [pluginsDone, setPluginsDone] = useState(false);
   const [activeTab, setActiveTab] = useState<'report' | 'plugins' | 'json'>('report');
-  const [volatilityCatalog, setVolatilityCatalog] = useState<VolatilityCatalog>({
-    available_plugins: [],
-    documented_plugins: [],
-    documented_workflow: [],
-    volatility_command: '',
-  });
+  const [imageNote, setImageNote] = useState('');
   const [winpmemStatus, setWinpmemStatus] = useState({
     available: false,
     acquiring: false,
@@ -307,10 +134,6 @@ export default function ForensicsAgent() {
   const [dllList, setDllList] = useState('');
 
   useEffect(() => {
-    secretsAPI.anthropicStatus().then((resp) => setHasSavedKey(Boolean(resp?.saved))).catch(() => undefined);
-    forensicsAPI.getVolatilityCatalog()
-      .then((catalog) => setVolatilityCatalog(catalog))
-      .catch(() => undefined);
     // RAM acquisition status
     fetch(`${API_BASE_URL}/api/memory/winpmem-status`)
       .then(r => r.json())
@@ -322,12 +145,6 @@ export default function ForensicsAgent() {
         existing_images: data.existing_images || []
       })))
       .catch(() => undefined);
-  }, []);
-
-  // Listen for acquisition events
-  useEffect(() => {
-    const { socket } = forensicsState as any; // Handle socket if passed in or just use context
-    // Actually use socket from context directly
   }, []);
 
   const { socket } = useScanContext();
@@ -384,19 +201,8 @@ export default function ForensicsAgent() {
     setRawStream('');
     setPluginExecLog([]);
     setPluginsDone(false);
+    setImageNote('');
   }, [selectedPid]);
-
-  const systemPrompt = useMemo(() => {
-    const available = volatilityCatalog.available_plugins.length
-      ? volatilityCatalog.available_plugins.join('\n')
-      : 'No live plugin catalog available.';
-    const documented = volatilityCatalog.documented_workflow.length
-      ? volatilityCatalog.documented_workflow
-          .map((entry) => `${entry.priority}. ${entry.plugin} :: ${entry.purpose} :: ${entry.execution_standard}`)
-          .join('\n')
-      : 'No documented workflow provided.';
-    return `${SYSTEM_PROMPT_TEMPLATE}\n\nAVAILABLE VOLATILITY PLUGINS\n${available}\n\nDOCUMENTED PLUGIN WORKFLOW\n${documented}`;
-  }, [volatilityCatalog]);
 
   const dumpedPids = useMemo(() => new Set(dumps.map(d => d.pid)), [dumps]);
   const sortedProcesses = useMemo(() => [...processes].filter(p => dumpedPids.has(p.pid)), [processes, dumpedPids]);
@@ -431,13 +237,14 @@ export default function ForensicsAgent() {
   }, [selectedPid, processes, dumps, features]);
 
   const runAnalysis = async () => {
-    if (!procName && !pid) { setError('Select a process from the dropdown first.'); return; }
+    if (!selectedPid) { setError('Select a process from the dropdown first.'); return; }
     setIsAnalyzing(true);
     setError('');
     setJsonResult(null);
     setRawStream('');
     setPluginExecLog([]);
     setPluginsDone(false);
+    setImageNote('');
     setActiveTab('report');
     addTimeline({
       time: new Date().toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
@@ -447,103 +254,28 @@ export default function ForensicsAgent() {
     });
 
     try {
-      if (apiKey.trim()) {
-        await secretsAPI.saveAnthropicKey(apiKey.trim());
-        setHasSavedKey(true);
-      }
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s timeout
-
-      const _proc = processes.find((item) => item.pid === selectedPid);
-      const _dump = dumps.find((d) => d.pid === selectedPid);
-
       const response = await fetch(`${API_BASE_URL}/api/forensics/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          apiKey: apiKey.trim() || undefined,
-          // Process fields
-          procName, pid, ppid, parentName, exePath, cmdLine,
-          cpuUsage, memUsage, volPlugins,
-          owner: _proc?.owner || owner,
-          userSession: _proc?.owner || owner,
-          suspicionScore: _proc?.suspicionScore ?? 0,
-          classification: _proc?.classification ?? _proc?.label ?? '',
-          architecture: _proc?.architecture || _dump?.architecture || '',
-          behaviorNotes: (_proc?.reasons || []).join('; '),
-          triggeredCriteria: _proc?.triggeredCriteria || [],
-          networkConnections: _proc?.networkConnections || [],
-          // Dump fields
-          dumpPath: _dump?.dump_path || dumpPath,
-          dumpSize: _dump?.size ?? 0,
-          dumpSha: _dump?.sha256 || '',
-          arch: _dump?.architecture || _proc?.architecture || '',
-          parentCtx: _dump?.parent_context || '',
-          dllList: (_dump?.loaded_modules || []).join(', ') || dllList,
-          // Agent context
-          featureSummary: features.find((item) => item.pid === selectedPid) || null,
-          availableVolatilityPlugins: volatilityCatalog.available_plugins,
-          documentedWorkflow: volatilityCatalog.documented_workflow,
-          customSystemPrompt: systemPrompt,
-        })
+        body: JSON.stringify({ pid: selectedPid }),
       });
+      let text = '';
+      let outcome: any = null;
+      await readEvents(response, (event) => {
+        if (event.content) { text += event.content; setRawStream(text); }
+        if (event.type === 'result') outcome = event;
+      });
+      if (!outcome) throw new Error('Agent 1 stopped before it finished');
 
-      if (!response.ok) {
-        clearTimeout(timeoutId);
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData?.error || `HTTP ${response.status}: ${response.statusText}`);
-      }
-
-
-      const reader = response.body?.getReader();
-      clearTimeout(timeoutId);
-      if (!reader) throw new Error('No response body');
-      const decoder = new TextDecoder();
-
-      let fullText = '';
-      let buffer = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            const data = line.slice(6).trim();
-            if (data === '[DONE]') continue;
-            try {
-              const parsed = JSON.parse(data);
-              if (parsed.content) { fullText += parsed.content; setRawStream(fullText); }
-              if (parsed.error) throw new Error(parsed.error);
-            } catch (e) {
-              if (e instanceof Error && e.message !== 'Unexpected end of JSON input') throw e;
-            }
-          }
-        }
-      }
-
-      let clean = fullText.trim().replace(/^```json?\s*/i, '').replace(/\s*```$/i, '').trim();
-      const obj: Agent1Result = JSON.parse(clean);
-      const availablePlugins = new Set(volatilityCatalog.available_plugins);
-      if (obj.recommended_plugins) {
-        obj.recommended_plugins = obj.recommended_plugins.filter((plugin) => availablePlugins.size === 0 || availablePlugins.has(plugin));
-      }
-      setJsonResult(obj);
-
-      // Use the agent's recommended plugins — fall back to all canonical plugins
-      // only if the agent returned nothing or an empty list.
-      const agentPlugins = (obj.recommended_plugins || []).filter(p =>
-        CANONICAL_PLUGINS.includes(p)
-      );
-      const pluginsToRun = agentPlugins.length > 0 ? agentPlugins : CANONICAL_PLUGINS;
-      setVolPlugins(pluginsToRun.join(', '));
-
+      const { agent1, case_id: caseId } = outcome;
+      setImageNote(outcome.memory_image.usable
+        ? 'Checks read the full memory image.'
+        : `Checks read the live system, because ${outcome.memory_image.problem}. Injection and hollowing are only proxies then.`);
+      if (agent1.error) setError(`Agent 1 gave no readable report, so all six checks run. ${agent1.error}`);
+      setJsonResult(agent1.report);
+      setVolPlugins(agent1.checks_to_run.join(', '));
       setActiveTab('plugins');
-      await runPlugins(pluginsToRun, _dump?.dump_path || dumpPath, obj);
+      await runPlugins(caseId, agent1);
     } catch (err: any) {
       setError('Error: ' + err.message);
     } finally {
@@ -551,93 +283,40 @@ export default function ForensicsAgent() {
     }
   };
 
-  const runPlugins = async (plugins: string[], dump: string, agent1Obj: Agent1Result) => {
+  const runPlugins = async (caseId: string, agent1: { report: Agent1Result; checks_to_run: string[] }) => {
     setIsRunningPlugins(true);
-    setPluginExecLog(plugins.map(p => ({ name: p, status: 'pending', output: '', command: '', typedCommand: '' })));
-
-    // Build a lookup from plugin name → detail so the backend can apply
-    // the agent's recommended target_parameters (e.g. "--pid 1234") per plugin.
-    const pluginDetailMap: Record<string, any> = {};
-    for (const detail of (agent1Obj.plugin_details || [])) {
-      if (detail.plugin) pluginDetailMap[detail.plugin.toLowerCase()] = detail;
-    }
-
+    setPluginExecLog(agent1.checks_to_run.map(name => ({ name, status: 'pending' })));
+    const update = (name: string, change: Partial<PluginExecEntry>) =>
+      setPluginExecLog(prev => prev.map(e => (e.name === name ? { ...e, ...change } : e)));
     try {
-      const resp = await fetch(`${API_BASE_URL}/api/forensics/run-plugins/stream`, {
+      const response = await fetch(`${API_BASE_URL}/api/forensics/run-plugins/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          plugins,
-          plugin_detail_map: pluginDetailMap,
-          plugin_details: agent1Obj.plugin_details || [],
-          dump_path: dump,
-          pid: selectedPid,
-          proc_name: procName,
-          dll_targets: dllList.split(',').map(i => i.trim()).filter(Boolean),
-        })
+        body: JSON.stringify({ case_id: caseId }),
       });
-      if (!resp.ok) throw new Error('Plugin runner failure');
-      const reader = resp.body?.getReader();
-      if (!reader) throw new Error('No plugin stream body');
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let finalResults: Record<string, any> = {};
-      let spectraResults: Record<string, any> = {};
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const payload = line.slice(6).trim();
-          if (!payload || payload === '[DONE]') continue;
-          const event = JSON.parse(payload);
-          if (event.type === 'plugin-start') {
-            setPluginExecLog(prev => prev.map(e => e.name === event.plugin ? { ...e, status: 'running', command: event.command, typedCommand: event.command } : e));
-          }
-          if (event.type === 'plugin-output') {
-            setPluginExecLog(prev => prev.map(e => e.name === event.plugin ? { ...e, output: `${e.output || ''}${event.chunk || ''}` } : e));
-          }
-          if (event.type === 'plugin-complete') {
-            setPluginExecLog(prev => prev.map(e => e.name === event.plugin ? { ...e, status: event.returncode === 0 ? 'done' : 'error', output: event.output, returncode: event.returncode, duration_s: event.duration_s } : e));
-          }
-          if (event.type === 'session-complete') {
-            finalResults = event.results || {};
-            spectraResults = event.spectra_results || {};
-          }
+      await readEvents(response, (event) => {
+        if (event.type === 'plugin-start') update(event.plugin, { status: 'running' });
+        if (event.type === 'plugin-complete') {
+          update(event.plugin, {
+            status: event.status, output: event.output, error: event.error, returncode: event.returncode,
+            duration_s: event.duration_s, source: event.source, proxy: event.proxy, command: event.command,
+          });
         }
-      }
+      });
+      setVerdictState(prev => ({
+        ...prev,
+        caseId,
+        selectedPid,
+        procInfo: `${procName} (PID: ${pid}, PPID: ${ppid})`,
+        dfirReport: JSON.stringify(agent1.report, null, 2),
+        result: null,
+        rawStream: '',
+        autoRunSequence: true,
+      }));
       setPluginsDone(true);
-      passToVerdictAgent(agent1Obj, finalResults, spectraResults);
-    } catch (err: any) {
-      setPluginExecLog(plugins.map(p => ({ name: p, status: 'error', error: err.message, output: '' })));
-      setPluginsDone(true);
-      passToVerdictAgent(agent1Obj, {}, {});
     } finally {
       setIsRunningPlugins(false);
     }
-  };
-
-  const passToVerdictAgent = (agent1Obj: Agent1Result, pluginResults: Record<string, any>, spectraResults: Record<string, any>) => {
-    const proc = processes.find(p => p.pid === selectedPid);
-    setVerdictState(prev => ({
-      ...prev,
-      selectedPid: selectedPid,
-      procInfo: `${procName} (PID: ${pid}, PPID: ${ppid})`,
-      parentProc: parentName || (ppid ? `PID ${ppid}` : ''),
-      exePath: exePath, cmdLine: cmdLine, dllList: dllList,
-      dfirAssessment: agent1Obj.preliminary_assessment || '',
-      dfirReport: JSON.stringify(agent1Obj, null, 2),
-      pluginResults: {
-        ...pluginResults,
-        spectra_findings: spectraResults
-      },
-      pluginsRunning: false,
-      autoRunSequence: true,
-    }));
   };
 
   const goToVerdict = () => navigate('/verdict');
@@ -646,7 +325,7 @@ export default function ForensicsAgent() {
     navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); });
   };
   const assessment = jsonResult?.preliminary_assessment;
-  const { label: assessLabel, bg: assessBg, border: assessBorder, text: assessText } = assessmentCls(assessment);
+  const { label: assessLabel, bg: assessBg, border: assessBorder, text: assessText } = assessmentStyles(assessment);
   const readonlyInput = "!bg-[rgba(4,12,28,0.7)] !border-[rgba(6,182,212,0.12)] !text-slate-300 !text-xs !cursor-default !focus:ring-0 !rounded-lg";
   const editableInput = "!bg-[rgba(4,12,28,0.8)] !border-[rgba(6,182,212,0.18)] !text-slate-200 !text-xs focus:!border-cyan-500 focus:!ring-1 focus:!ring-cyan-500/40 !rounded-lg";
 
@@ -674,6 +353,11 @@ export default function ForensicsAgent() {
 
         {/* Body */}
         <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 16 }}>
+
+          <div>
+            <div style={secHdr}>Language Model</div>
+            <ModelSettings />
+          </div>
 
           {/* Target Process */}
           <div>
@@ -865,16 +549,15 @@ export default function ForensicsAgent() {
               )}
               {jsonResult?.plugin_details && jsonResult.plugin_details.length > 0 && (
                 <div style={cardS}>
-                  <div style={cardHdr()}>Recommended Plugins — Priority Order</div>
+                  <div style={cardHdr()}>Recommended checks, by priority</div>
                   <div style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
-                    {jsonResult.plugin_details.sort((a,b) => a.priority - b.priority).map((p, i) => (
+                    {[...jsonResult.plugin_details].sort((a,b) => a.priority - b.priority).map((p, i) => (
                       <div key={i} style={{ border: "1px solid rgba(6,182,212,0.1)", borderRadius: 6, padding: 10, background: "rgba(4,12,28,0.4)", fontSize: 12 }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
                           <span style={{ fontFamily: "monospace", fontSize: 9, fontWeight: 700, padding: "2px 6px", borderRadius: 4, border: "1px solid", ...(p.priority===1?{background:"rgba(239,68,68,0.1)",borderColor:"rgba(239,68,68,0.4)",color:"#f87171"}:p.priority===2?{background:"rgba(245,158,11,0.1)",borderColor:"rgba(245,158,11,0.4)",color:"#fbbf24"}:{background:"rgba(59,130,246,0.1)",borderColor:"rgba(59,130,246,0.4)",color:"#60a5fa"}) }}>P{p.priority}</span>
                           <span style={{ fontFamily: "monospace", color: "#93c5fd", fontWeight: 600 }}>{p.plugin}</span>
                         </div>
                         <div style={{ color: "#94a3b8", marginBottom: 2 }}><span style={{ color: "#64748b" }}>Why: </span>{p.why_run}</div>
-                        <div style={{ color: "#94a3b8", marginBottom: 2 }}><span style={{ color: "#64748b" }}>Params: </span>{p.target_parameters}</div>
                         <div style={{ color: "#94a3b8" }}><span style={{ color: "#64748b" }}>Expects: </span>{p.expected_findings}</div>
                       </div>
                     ))}
@@ -900,8 +583,8 @@ export default function ForensicsAgent() {
               ) : (
                 <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
                   <div style={{ flexShrink: 0, marginBottom: 12, borderRadius: 8, border: "1px solid rgba(6,182,212,0.15)", background: "rgba(4,12,28,0.5)", padding: "10px 16px", fontSize: 10, fontFamily: "monospace", letterSpacing: "0.12em", textTransform: "uppercase", color: "#22d3ee", display: "flex", justifyContent: "space-between" }}>
-                    <span>Volatility Terminal Matrix · {pluginExecLog.filter(p => p.status === 'done').length}/{pluginExecLog.length} complete</span>
-                    <span style={{ color: "#475569" }}>6 Window Grid</span>
+                    <span>Checks · {pluginExecLog.filter(p => p.status === 'done').length}/{pluginExecLog.length} complete</span>
+                    <span style={{ color: "#94a3b8", textTransform: "none", letterSpacing: 0, textAlign: "right", marginLeft: 16 }}>{imageNote}</span>
                   </div>
                   <div style={{ flex: 1, display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 12, overflowY: "auto" }}>
                     {[...Array(Math.max(6, pluginExecLog.length))].map((_, i) => {
@@ -913,15 +596,15 @@ export default function ForensicsAgent() {
                       );
                       return (
                         <div key={i} style={{ display: "flex", flexDirection: "column", borderRadius: 8, border: "1px solid rgba(6,182,212,0.12)", background: "rgba(4,12,28,0.6)", height: 300, overflow: "hidden" }}>
-                          <div style={{ flexShrink: 0, display: "flex", alignItems: "center", gap: 8, borderBottom: "1px solid rgba(6,182,212,0.1)", background: "rgba(4,12,28,0.7)", padding: "8px 12px" }}>
+                          <div style={{ flexShrink: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 8px", borderBottom: "1px solid rgba(6,182,212,0.1)", background: "rgba(4,12,28,0.7)", padding: "8px 12px" }}>
                             {entry.status === 'pending' && <Clock size={11} style={{ color: "#475569" }} />}
                             {entry.status === 'running' && <Loader2 size={11} className="animate-spin" style={{ color: "#60a5fa" }} />}
                             {entry.status === 'done' && <CheckCircle2 size={11} style={{ color: "#34d399" }} />}
                             {entry.status === 'error' && <XCircle size={11} style={{ color: "#f87171" }} />}
-                            <span style={{ flex: 1, fontFamily: "monospace", fontSize: 10, textTransform: "uppercase", color: "#93c5fd", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={entry.name}>
+                            <span style={{ flex: "1 0 calc(100% - 19px)", width: 0, fontFamily: "monospace", fontSize: 10, textTransform: "uppercase", color: "#93c5fd", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={entry.name}>
                               {entry.name.includes('parentchild') ? 'Parent-Child' : entry.name.includes('execpath') ? 'Exec Path' : entry.name.includes('regmonitor') ? 'Registry Monitor' : entry.name.includes('codeinjection') ? 'Code Injection' : entry.name.includes('hollowing') ? 'Process Hollowing' : entry.name.includes('netactivity') ? 'Network Activity' : entry.name.split('.').pop() || entry.name}
                             </span>
-                            {entry.status === 'done' && <span style={{ fontSize: 9, fontFamily: "monospace", color: "#475569" }}>{entry.duration_s?.toFixed(1)}s</span>}
+                            {(entry.status === 'done' || entry.status === 'error') && <span title={entry.command} style={{ fontSize: 9, fontFamily: "monospace", color: entry.source === 'memory_image' ? "#34d399" : "#fbbf24", whiteSpace: "nowrap" }}>{sourceLabel(entry)} · {entry.duration_s?.toFixed(1)}s</span>}
                           </div>
                           <div style={{ flex: 1, background: "#020810", padding: 8, overflow: "hidden" }}>
                             <div style={{ height: "100%", overflowY: "auto" }}>

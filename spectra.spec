@@ -9,7 +9,6 @@ added_files = [
     ('public', 'public'),
     ('server', 'server'),
     ('custom plugins', 'custom plugins'),
-    ('.env', '.'),
 ]
 
 # Bundle Magnet RAM Capture if present — required for RAM acquisition in DFIR Agent
@@ -19,31 +18,25 @@ if os.path.exists(_mrc):
     added_files.append(('MRCv120 (1).exe', '.'))
 
 
-# Bundle Volatility 3 and its dependencies
-import volatility3
-import pefile
-import capstone
-import yara
-import shutil
-vol_path = os.path.dirname(volatility3.__file__)
-added_files.append((vol_path, 'volatility3'))
-
-# Bundle vol.exe so the frozen app can run Volatility plugins
-_vol_exe = shutil.which('vol') or shutil.which('vol.exe')
-if _vol_exe and os.path.exists(_vol_exe):
-    added_files.append((_vol_exe, '.'))
-
 # Collect entire anthropic package (hiddenimports alone is insufficient)
-from PyInstaller.utils.hooks import collect_all
+import sys
+sys.path.insert(0, SPECPATH)
+from PyInstaller.utils.hooks import collect_all, collect_submodules
 anthropic_datas, anthropic_binaries, anthropic_hiddenimports = collect_all('anthropic')
 added_files += anthropic_datas
+
+# spectra.exe --vol runs Volatility 3, which finds its plugins by scanning its own folders
+vol_datas, vol_binaries, vol_hiddenimports = collect_all('volatility3', include_py_files=True)
+added_files += vol_datas
 
 a = Analysis(
     ['desktop_app.py'],
     pathex=[],
-    binaries=anthropic_binaries,
+    binaries=anthropic_binaries + vol_binaries,
     datas=added_files,
-    hiddenimports=anthropic_hiddenimports + [
+    hiddenimports=anthropic_hiddenimports + vol_hiddenimports + collect_submodules('server') + [
+        # Loaded at run time by the files in 'custom plugins'
+        'winreg',
         'flask',
         'flask_cors',
         'flask_socketio',
@@ -59,7 +52,6 @@ a = Analysis(
         'yara',
         'pefile',
         'capstone',
-        'volatility3',
         'webview',
         'openai',
         'ctypes',
@@ -75,13 +67,6 @@ a = Analysis(
         'jaraco.functools',
         'jaraco.context',
         'jaraco.collections',
-        'server.spectra_engine',
-        'server.correlation_db',
-        'server.dfir_triage',
-        'server.agents.client',
-        'server.agents.classifier',
-        'server.agents.explainer',
-        'server.agents.prompts',
     ],
     hookspath=[],
     hooksconfig={},

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-const menuItems = [
+const menuItems: { label: string; path: string; icon: any; submenu?: { label: string; path: string }[] }[] = [
   {
     label: "Dashboard",
     icon: Shield,

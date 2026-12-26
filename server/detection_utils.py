@@ -165,11 +165,11 @@ class Utils:
             return False
         l = path.lower()
         trusted_prefixes = [
-            r"c:\\windows\\system32",
-            r"c:\\windows\\syswow64",
-            r"c:\\program files",
-            r"c:\\program files (x86)",
-            r"c:\\windows"
+            "c:\\windows\\system32",
+            "c:\\windows\\syswow64",
+            "c:\\program files",
+            "c:\\program files (x86)",
+            "c:\\windows"
         ]
         return any(l.startswith(p) for p in trusted_prefixes)
 
@@ -516,7 +516,8 @@ class FeatureExtractor:
         conns = []
         try:
             p = psutil.Process(pid)
-            for c in p.connections(kind='inet'):
+            read = p.net_connections if hasattr(p, "net_connections") else p.connections  # renamed in psutil 6
+            for c in read(kind='inet'):
                 try:
                     laddr = "%s:%s" % (c.laddr.ip, c.laddr.port) if c.laddr else ""
                 except Exception:
@@ -605,13 +606,13 @@ class HeuristicDetector:
         sys_bins = {"dllhost.exe", "rundll32.exe", "svchost.exe", "mshta.exe", "regsvr32.exe"}
         for b in sys_bins:
             if b in name_l:
-                trusted = [r"c:\\windows\\system32", r"c:\\windows\\syswow64"]
+                trusted = ["c:\\windows\\system32", "c:\\windows\\syswow64"]
                 if not any(path_l.startswith(tp) for tp in trusted):
                     out["deviation"] = True
                     out["reason"] = f"{name} running from unusual path: {exe_path}"
                     return out
         
-        if any(path_l.startswith(p) for p in [r"c:\\users\\", r"c:\\temp", r"c:\\windows\\temp"]):
+        if any(path_l.startswith(p) for p in ["c:\\users\\", "c:\\temp", "c:\\windows\\temp"]):
             if not any(p in path_l for p in ("\\appdata\\local\\", "\\appdata\\roaming\\", "\\program files")):
                 out["deviation"] = True
                 out["reason"] = f"{name} running from user/temp path: {exe_path}"

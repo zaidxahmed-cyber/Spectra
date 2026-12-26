@@ -79,7 +79,7 @@ class ProcessRecord:
             "suspicionScore": 0,
             "classification": "unknown",
             "timestamp": datetime.now().isoformat(),
-            "firstSeenAt": self.create_time or datetime.now().isoformat(),
+            "firstSeenAt": datetime.now().isoformat(),
         }
 
 
@@ -132,7 +132,8 @@ def _safe_create_time(proc: psutil.Process) -> Optional[str]:
 def _safe_connections(proc: psutil.Process) -> List[Dict[str, str]]:
     out: List[Dict[str, str]] = []
     try:
-        for c in proc.connections(kind="inet"):
+        read = proc.net_connections if hasattr(proc, "net_connections") else proc.connections  # renamed in psutil 6
+        for c in read(kind="inet"):
             try:
                 local = f"{c.laddr.ip}:{c.laddr.port}" if c.laddr else ""
                 remote = f"{c.raddr.ip}:{c.raddr.port}" if c.raddr else ""

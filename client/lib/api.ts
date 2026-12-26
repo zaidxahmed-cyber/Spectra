@@ -4,7 +4,7 @@
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL ||
-  (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://127.0.0.1:5000');
+  (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://127.0.0.1:5001');
 
 // HTTP API Client
 class APIClient {
@@ -93,24 +93,21 @@ export const secretsAPI = {
   clearAnthropicKey: () => apiClient.post<{ status: string; saved: boolean }>('/api/secrets/openai/clear'),
 };
 
-export const forensicsAPI = {
-  getVolatilityCatalog: () => apiClient.get<{
-    available_plugins: string[];
-    documented_plugins: string[];
-    documented_workflow: Array<{
-      plugin: string;
-      priority: number;
-      purpose: string;
-      execution_standard: string;
-    }>;
-    volatility_command: string;
-    memory_source?: {
-      ready?: boolean;
-      artifact_type?: string;
-      artifact_path?: string;
-      message?: string;
-    };
-  }>('/api/forensics/volatility/catalog'),
+export interface LLMConfig {
+  provider: string;
+  model: string;
+  base_url: string;
+  ready: boolean;
+  problem: string;
+  providers: string[];
+  default_local_url: string;
+  sends_data_off_host: boolean;
+}
+
+export const llmAPI = {
+  get: () => apiClient.get<LLMConfig>('/api/llm/config'),
+  save: (settings: { provider: string; model: string; base_url: string; apiKey?: string }) =>
+    apiClient.post<LLMConfig>('/api/llm/config', settings),
 };
 
 // Health Check

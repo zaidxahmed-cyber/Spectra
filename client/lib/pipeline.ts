@@ -1,0 +1,82 @@
+/** Shared pieces of the two agent pages: event streams and verdict labels. */
+
+export type RawLabel = 'MALICIOUS' | 'SUSPICIOUS' | 'INCONCLUSIVE' | 'BENIGN' | 'NO_VERDICT';
+
+export interface VerdictResult {
+  case_id: string;
+  saved_to: string;
+  error: string;
+  decision: { raw_label: RawLabel; model_text: string; lenient: string; strict: string };
+  verdict: Record<string, any>;
+  attack_stage: { stage: string; derived_from: any[] };
+  llm: {
+    provider: string;
+    model_requested: string;
+    model_returned: string;
+    prompt_tokens: number | null;
+    completion_tokens: number | null;
+    cost_usd: number | null;
+    latency_s: number;
+  };
+  latency: { steps_s: Record<string, number>; pipeline_s: number; definition: string };
+  redacted: Record<string, number>;
+  instruction_like_text: any[];
+}
+
+/** Read a server-sent event stream. An error event becomes an exception. */
+export async function readEvents(response: Response, onEvent: (event: any) => void): Promise<void> {
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body?.error || `HTTP ${response.status}`);
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('The server sent no data');
+  const decoder = new TextDecoder();
+  let buffer = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() || '';
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue;
+      const data = line.slice(6).trim();
+      if (!data || data === '[DONE]') continue;
+      const event = JSON.parse(data);
+      if (event.type === 'error') throw new Error(event.error);
+      onEvent(event);
+    }
+  }
+}
+
+const RED = { bg: 'bg-red-900/10', border: 'border-red-600/50', text: 'text-red-500' };
+const AMBER = { bg: 'bg-amber-900/10', border: 'border-amber-500/50', text: 'text-amber-500' };
+const GREEN = { bg: 'bg-emerald-900/10', border: 'border-emerald-500/50', text: 'text-emerald-500' };
+const GREY = { bg: 'bg-slate-800/20', border: 'border-slate-600/50', text: 'text-slate-400' };
+
+/** Each label keeps its own look, so an uncertain answer never looks like a certain one. */
+export function labelStyles(label?: string) {
+  switch (label) {
+    case 'MALICIOUS': return { label: '⚠ MALICIOUS', ...RED };
+    case 'SUSPICIOUS': return { label: '⚡ SUSPICIOUS', ...AMBER };
+    case 'INCONCLUSIVE': return { label: '? INCONCLUSIVE', ...GREY };
+    case 'BENIGN': return { label: '✓ BENIGN', ...GREEN };
+    default: return { label: 'NO VERDICT', ...GREY };
+  }
+}
+
+/** Agent 1 gives a first impression in its own words, not a verdict label. */
+export function assessmentStyles(text?: string) {
+  const value = (text || '').toUpperCase();
+  if (value.startsWith('POTENTIALLY MALICIOUS')) return { label: '⚠ POTENTIALLY MALICIOUS', ...RED };
+  if (value.startsWith('SUSPICIOUS')) return { label: '⚡ SUSPICIOUS', ...AMBER };
+  if (value.startsWith('LIKELY BENIGN')) return { label: '✓ LIKELY BENIGN', ...GREEN };
+  return { label: '? INCONCLUSIVE', ...GREY };
+}
+
+export function sourceLabel(entry: { source?: string | null; proxy?: boolean }) {
+  if (entry.source === 'memory_image') return 'MEMORY IMAGE';
+  if (entry.source === 'live_host') return entry.proxy ? 'LIVE PROXY' : 'LIVE HOST';
+  return 'NO RESULT';
+}

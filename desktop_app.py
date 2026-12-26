@@ -6,6 +6,12 @@ import logging
 import io
 from pathlib import Path
 
+if len(sys.argv) > 1 and sys.argv[1] == '--vol':
+    # The app starts itself this way to run Volatility 3, so the exe needs no separate vol.exe.
+    from volatility3.cli import main as volatility_main
+    sys.argv = ['vol'] + sys.argv[2:]
+    sys.exit(volatility_main())
+
 # Force UTF-8 encoding for standard streams on Windows
 if sys.platform == 'win32':
     try:

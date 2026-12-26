@@ -8,15 +8,23 @@ import os
 import sys
 from pathlib import Path
 
+PROJECT_FILES = Path(__file__).resolve().parent.parent
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(PROJECT_FILES / ".env")
+except ImportError:
+    pass
+
 # API Configuration
 API_PORT = int(os.getenv("API_PORT", "5001"))
-API_HOST = os.getenv("API_HOST", "0.0.0.0")
+API_HOST = os.getenv("API_HOST", "127.0.0.1")  # the API has no login, keep it off the network
 DEBUG = os.getenv("DEBUG", "False").lower() == "true"
-CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:5001").split(",")
+CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:8080,http://localhost:5001,http://127.0.0.1:5001").split(",")
 
-# OpenAI API Configuration — set OPENAI_API_KEY in your environment or a local .env file
+# Set OPENAI_API_KEY in the environment or a local .env file. The model is chosen
+# in server/agents/client.py.
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_MODEL = "gpt-4o"
 
 
 def _find_project_root() -> Path:
@@ -55,7 +63,8 @@ for _d in (PROCESSES_DIR, DUMPS_DIR, RESULTS_DIR, MEMORY_IMAGES_DIR):
 
 # Volatility paths
 VOLATILITY_PATH = os.getenv("VOLATILITY_PATH", "volatility3")
-PROCDUMP_PATH = os.getenv("PROCDUMP_PATH", "procdump64.exe")
+PROCDUMP_PATH = os.getenv("PROCDUMP_PATH", str(PROJECT_FILES / "tools" / "procdump.exe"))
+PROCDUMP_TIMEOUT = 60
 
 # Cache settings
 CACHE_DIR = ANALYSIS_DIR / "cache"

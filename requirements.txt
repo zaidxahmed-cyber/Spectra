@@ -4,7 +4,7 @@ flask-socketio==5.3.5
 python-socketio==5.10.0
 gevent==23.9.1
 gevent-websocket==0.10.1
-psutil==5.9.6
+psutil==7.2.2
 pywin32==306
 wmi==1.5.1
 python-dotenv==1.0.0
@@ -21,3 +21,4 @@ jsonschema-specifications
 rpds-py
 openai
 anthropic>=0.25.0
+pytest

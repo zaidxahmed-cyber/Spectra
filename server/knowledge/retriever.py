@@ -177,3 +177,26 @@ def retrieve_for_features(
 
     query_text = " ".join(p for p in parts if p)
     return retrieve(query_text, top_k=top_k)
+
+
+STAGES = ("Initial", "Pre-operational", "Operational", "Final")
+
+
+def earliest_stage(technique_ids: List[str]) -> Dict[str, Any]:
+    """
+    Return the earliest attack stage among the given techniques.
+
+    A sub-technique that is not in the table falls back to its parent. The
+    result is "unknown", not "benign", when no technique can be found.
+    """
+    table = {e.get("id", "").upper(): e for e in _load_kb()}
+    found = []
+    for raw in technique_ids:
+        technique = str(raw or "").strip().upper()
+        entry = table.get(technique) or table.get(technique.split(".")[0])
+        if entry and entry.get("stage") in STAGES:
+            found.append((STAGES.index(entry["stage"]), technique))
+    if not found:
+        return {"stage": "unknown", "derived_from": []}
+    first = min(index for index, _ in found)
+    return {"stage": STAGES[first], "derived_from": sorted({t for index, t in found if index == first})}

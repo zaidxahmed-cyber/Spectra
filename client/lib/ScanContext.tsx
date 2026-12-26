@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode, useCallback, useMemo, useRef } from 'react';
+import type { VerdictResult } from './pipeline';
 import io from 'socket.io-client';
 import { API_BASE_URL } from './api';
 
@@ -117,6 +118,7 @@ export interface ForensicsState {
 }
 
 export interface VerdictState {
+  caseId: string;
   selectedPid: number | null;
   procInfo: string;
   parentProc: string;
@@ -128,7 +130,7 @@ export interface VerdictState {
   dfirAssessment: string;
   dfirReport: string;
   extraNotes: string;
-  jsonResult: any | null;
+  result: VerdictResult | null;
   rawStream: string;
   autoRunSequence: boolean;
   // Plugin results from plugin_start.py (keyed by plugin name)
@@ -183,9 +185,9 @@ const INITIAL_PHASES: ScanPhases = {
 };
 
 const INITIAL_VERDICT_STATE: VerdictState = {
-  selectedPid: null, procInfo: '', parentProc: '', exePath: '', cmdLine: '',
+  caseId: '', selectedPid: null, procInfo: '', parentProc: '', exePath: '', cmdLine: '',
   dllList: '', memFindings: '', netConns: '', dfirAssessment: '', dfirReport: '',
-  extraNotes: '', jsonResult: null, rawStream: '', autoRunSequence: false,
+  extraNotes: '', result: null, rawStream: '', autoRunSequence: false,
   pluginResults: {}, pluginsRunning: false
 };
 
@@ -399,6 +401,7 @@ export function ScanProvider({ children }: { children: ReactNode }) {
     newSocket.on('metrics_update', (data: any) => {
       if (!data) return;
       setMetrics(prev => ({
+        ...prev,
         processes: data.processes_collected ?? prev.processes,
         dumps: data.dumps_success ?? prev.dumps,
       }));

@@ -1,6 +1,6 @@
 # SPECTRA
 
-A Windows desktop application for detecting fileless malware through live memory forensics and AI-driven analysis. SPECTRA combines Volatility3 with a two-agent LLM pipeline (Claude + GPT-4o) to capture, triage, and deliver verdicts on suspicious Windows processes in real time. Developed as a Final Year Project at FAST NUCES Islamabad.
+A Windows desktop application for triage of possible fileless malware. SPECTRA records process and host metadata, runs six forensic checks, and asks two LLM agents for a verdict. With a full RAM image, the checks run as Volatility 3 plugins. Without one, they read the live system and say so. Developed as a Final Year Project at FAST NUCES Islamabad.
 
 ## Table of Contents
 
@@ -11,7 +11,6 @@ A Windows desktop application for detecting fileless malware through live memory
 - [Detection Capabilities](#detection-capabilities)
 - [Prerequisites](#prerequisites)
 - [Installation](#installation)
-- [Getting API Keys](#getting-api-keys)
 - [Running the Project](#running-the-project)
 - [Building the Standalone Executable](#building-the-standalone-executable)
 - [Usage Guide](#usage-guide)
@@ -24,17 +23,15 @@ A Windows desktop application for detecting fileless malware through live memory
 
 ## Project Overview
 
-SPECTRA demonstrates a production-quality forensic analysis pipeline for fileless malware detection:
+1. **Monitoring.** `psutil` and WMI list processes as they start.
+2. **Triage.** Three yes/no criteria give a score from 0 to 100. A process is flagged when the score is above 0.
+3. **Acquisition.** ProcDump writes a process dump, which is hashed. WinPmem can capture full RAM (administrator).
+4. **Agent 1** reads metadata only and chooses which checks to run.
+5. **Checks** run on the RAM image, or on the live system as a fallback. Each result records its source.
+6. **Agent 2** answers `MALICIOUS`, `SUSPICIOUS`, `INCONCLUSIVE` or `BENIGN`, with evidence and MITRE ATT&CK techniques.
+7. The whole case is saved as JSON: evidence, both replies, the model that answered, tokens, cost and time per step.
 
-- Monitors all running Windows processes in real time using `psutil` and `WMI`
-- Captures full memory dumps of selected processes using `ProcDump64`
-- Runs a suite of custom Volatility3 plugins against each dump to extract forensic indicators
-- Streams plugin output to an AI DFIR agent (Claude Sonnet primary, GPT-4o fallback) for structured analysis
-- Maps detected behaviors to the MITRE ATT&CK framework
-- Produces a final verdict: `BENIGN`, `SUSPICIOUS`, or `FILELESS MALWARE CONFIRMED`
-- Renders everything in a frosted-glass React desktop UI delivered via pywebview
-
-Fileless malware represents the most evasive category of modern threats — it executes entirely in memory, leaves no files on disk, and bypasses signature-based antivirus. SPECTRA addresses this gap by automating the full forensic workflow from process capture to AI-driven verdict.
+Read [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for what is sent to the model and what SPECTRA cannot see, and [docs/EVALUATION.md](docs/EVALUATION.md) for how to measure it.
 
 ## Live Demo Features
 
@@ -42,11 +39,9 @@ Fileless malware represents the most evasive category of modern threats — it e
 |---------|-------------|
 | Process Monitoring | Live table of every running process (PID, PPID, owner, path, CPU, memory) refreshed every 60 seconds |
 | Memory Dump Capture | Searchable typeahead — pick any process and capture a full memory dump with one click via ProcDump64 |
-| DFIR Agent | Streams a structured forensic report covering parent-child relationships, execution paths, registry persistence, code injection, process hollowing, and network activity |
-| Verdict Engine | Final judgment with confidence score, full IOC list, and MITRE ATT&CK technique mappings, saved as JSON |
-| MITRE ATT&CK Mapping | Automatic mapping to tactics and techniques (e.g. T1055 Process Injection, T1547 Boot Autostart, T1071 Application Layer Protocol) |
-| YARA Detection | Scans process memory for shellcode patterns, PE headers in unexpected regions, and known family signatures |
-| Glass UI | Apple-style frosted glass theme, built with React + Tailwind, delivered as a native-feeling desktop window |
+| DFIR Agent | Agent 1's assessment, the checks it chose, and the output of each check with its source |
+| Verdict Engine | Verdict, confidence, IOC list, ATT&CK techniques, attack stage, model, cost and timing, saved as JSON |
+| Model choice | OpenAI, Anthropic, or a local model through Ollama or another OpenAI-compatible server |
 
 ## Tech Stack
 
@@ -65,8 +60,7 @@ Fileless malware represents the most evasive category of modern threats — it e
 
 **AI Agents**
 
-- Anthropic Claude (primary DFIR agent)
-- OpenAI GPT-4o (fallback)
+- OpenAI (`gpt-4o-mini` by default), Anthropic, or a local OpenAI-compatible server
 
 **Frontend**
 
@@ -87,13 +81,20 @@ Spectra/
 │   ├── config.py                 # Paths, ports, env loading
 │   ├── spectra_engine.py         # Core analysis orchestration
 │   ├── volatility_executor.py    # Volatility3 subprocess wrapper
-│   ├── dfir_triage.py            # DFIR Agent 1 prompt and streaming logic
+│   ├── pipeline/                 # Triage, evidence, checks, prompts, verdict labels, baselines, statistics
 │   ├── mitre_detection.py        # MITRE ATT&CK technique mapper
 │   ├── detection_utils.py        # YARA and pattern matching helpers
-│   └── agents/                   # LLM agent wrappers (Claude, GPT-4o)
+│   └── agents/                   # LLM client (OpenAI, Anthropic, local)
 │
 ├── custom plugins/               # Custom Volatility3 plugins
-│   └── spectra_live.py           # parentchild, execpath, persistence, injection, hollowing, network
+│   ├── spectra_rules.py          # Decision rules shared by both ways of running a check
+│   ├── spectra_live.py           # Live fallback for the six checks
+│   └── spectra_*.py              # The six Volatility 3 plugins
+│
+├── tools/spectra_eval.py         # Evaluation runner
+├── eval/                         # Sample lists
+├── docs/                         # Evaluation guide, threat model
+├── tests/                        # Python tests
 │
 ├── Malwares/                     # Demo malware simulators (non-destructive)
 │   ├── FilelessSimulator_Poweliks.exe
@@ -115,16 +116,16 @@ Spectra/
 
 ## Detection Capabilities
 
-SPECTRA's six custom Volatility3 plugins extract the following indicators from every memory dump:
+| Check | With a full RAM image | Live fallback |
+|---|---|---|
+| Parent-child | Parent compared with the one Windows would use | Same |
+| Execution path | System names in the wrong folder, programs in user-writable folders | Same |
+| Registry persistence | Autorun and debugger keys from the hives in memory | Live registry, also per-user COM keys |
+| Code injection | Private writable and executable memory, PE headers inside it | **Proxy:** suspicious command lines only |
+| Process hollowing | Claimed image compared with the image mapped in memory | **Proxy:** whether the program file exists |
+| Network activity | Sockets in memory, including closed ones | Open sockets |
 
-| Plugin Category | Detection Focus |
-|-----------------|-----------------|
-| Parent-Child Relationships | Anomalous spawn chains, masquerading processes |
-| Execution Path Analysis | Binaries running from suspicious locations (Temp, AppData, etc.) |
-| Registry Persistence | Run keys, IFEO Debuggers, COM CLSID hijacks |
-| Code Injection | RWX memory regions, foreign module loads |
-| Process Hollowing | PE headers in unexpected memory regions, mismatched section data |
-| Network Activity | Suspicious outbound beacons, unusual ports, C2-like patterns |
+Volatility cannot read ProcDump files. It needs a full image, captured while the process runs.
 
 ## Prerequisites
 
@@ -132,9 +133,9 @@ SPECTRA's six custom Volatility3 plugins extract the following indicators from e
 - Python 3.12 — https://python.org/downloads
 - Node.js 20 LTS — https://nodejs.org
 - Git — https://git-scm.com
-- ProcDump64 from Sysinternals — place `procdump64.exe` on your PATH or in the project root
+- Administrator rights for RAM capture (ProcDump and WinPmem are included)
 - Volatility3 — installed via pip (included in `requirements.txt`)
-- An Anthropic API key and/or an OpenAI API key
+- An OpenAI or Anthropic API key, or a local model server
 
 ## Installation
 
@@ -164,34 +165,13 @@ pip install -r requirements.txt
 npm install
 ```
 
-### 5. Configure your API keys
+### 5. Choose a model
 
-Create a `.env` file in the project root:
+Open the DFIR page and set the provider, model and key there, or copy `.env.example` to `.env` and fill it in. Never commit `.env`.
 
-```
-OPENAI_API_KEY=your-openai-api-key-here
-ANTHROPIC_API_KEY=your-anthropic-api-key-here
-```
+For a local model, install Ollama, pull a model, choose **Local** and enter its name. Evidence then stays on your computer.
 
-SPECTRA reads these at startup. If only one key is provided, it falls back to whichever provider is available.
-
-## Getting API Keys
-
-### Anthropic Claude (primary agent)
-
-1. Go to https://console.anthropic.com/
-2. Sign in or create an account
-3. Navigate to **Settings → API Keys**
-4. Click **Create Key**, copy the value, and paste it into `.env` as `ANTHROPIC_API_KEY`
-
-### OpenAI GPT-4o (fallback agent)
-
-1. Go to https://platform.openai.com/api-keys
-2. Sign in or create an account
-3. Click **Create new secret key**
-4. Copy the value and paste it into `.env` as `OPENAI_API_KEY`
-
-You only need one key to run SPECTRA, but having both enables automatic fallback if one provider is unavailable.
+Keys: [OpenAI](https://platform.openai.com/api-keys), [Anthropic](https://console.anthropic.com/).
 
 ## Running the Project
 
@@ -242,13 +222,22 @@ Click **Monitoring** in the sidebar. SPECTRA lists all running processes. Look f
 
 Click **Dumps Collected** in the sidebar. Type the name or PID of your target in the search box, then click **Take Dump**. SPECTRA invokes ProcDump64, stores the `.dmp` file in `SpectraAnalysis/Dumps/`, and adds it to the dump list.
 
-### Step 4 — Run DFIR analysis
+### Step 4 — Run the DFIR agent
 
-Click **DFIR Agent** in the sidebar. Select your dump from the panel, then click **Memory Capture**. SPECTRA streams the forensic report plugin by plugin. When all six plugins finish, the full report is displayed with case summary, observed facts, suspicious indicators, and per-plugin output.
+Click **DFIR Agent** and select the process. For real memory checks, click **Capture Memory** first and wait for it to finish. Then click **Run Forensic Triage**.
 
-### Step 5 — Get a verdict
+### Step 5 — Read the verdict
 
-Click **Verdict Agent** in the sidebar. Select the same dump. SPECTRA sends the aggregated plugin output to the verdict AI and streams the final judgment, confidence score, IOC list, and MITRE ATT&CK mappings. The verdict is saved as JSON to `SpectraAnalysis/Results/`.
+Click **Open Verdict Agent**. The page shows the verdict, how it was made, and where the JSON was saved (`SpectraAnalysis/Results/`).
+
+## Tests
+
+```bash
+pip install -r requirements.txt
+python -m pytest tests
+npm test
+npm run typecheck
+```
 
 ## Demo Malware Simulators
 
@@ -278,25 +267,28 @@ Simulates a process hollowing carrier masquerading as `svchost.exe`:
 2. Open SPECTRA and go to **Monitoring** to find the process
 3. Dump it from the **Dumps Collected** page
 4. Run **DFIR Agent** and then **Verdict Agent** on the dump
-5. SPECTRA detects RWX injection regions, registry persistence, anomalous parent-child relationships, and YARA matches, and returns a `FILELESS MALWARE CONFIRMED` verdict with full MITRE ATT&CK mapping
+5. Read the verdict. The model decides it, so it can differ between runs. The memory regions are only visible with a full RAM image
 
 ## Environment Variables
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `ANTHROPIC_API_KEY` | Yes (if using Claude) | Anthropic API key for the primary DFIR agent |
-| `OPENAI_API_KEY` | Yes (if using GPT-4o) | OpenAI API key for the fallback LLM agent |
+| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | For that provider | API key |
+| `SPECTRA_LLM_PROVIDER` | No | `openai`, `anthropic` or `local` |
+| `SPECTRA_LLM_MODEL` | For `local` | Model name |
+| `SPECTRA_LLM_BASE_URL` | No | Address of a local server |
+| `SPECTRA_SYMBOLS`, `SPECTRA_VOL_OFFLINE=1` | No | Volatility symbol folder, and no downloads |
 | `API_PORT` | No (default: `5001`) | Port for the Flask backend |
-| `VOLATILITY_PATH` | No (default: `volatility3`) | Path to the Volatility3 executable |
-| `PROCDUMP_PATH` | No (default: `procdump64.exe`) | Path to ProcDump64 |
+| `VOL3_PATH` | No | Another Volatility 3 command |
+| `PROCDUMP_PATH` | No (default: `tools/procdump.exe`) | Path to ProcDump |
 
 ## Academic Context
 
 SPECTRA was developed as a Bachelor of Science Final Year Project at **FAST National University of Computer and Emerging Sciences (FAST NUCES), Islamabad**.
 
-The project addresses a real gap in endpoint security tooling: most open-source memory forensics tools require deep expertise and a manual workflow. SPECTRA automates the entire pipeline from process capture through AI-driven verdict, making advanced forensic analysis accessible to security analysts at any skill level.
+The project addresses a real gap in endpoint security tooling: most open-source memory forensics tools require deep expertise and a manual workflow. SPECTRA automates the steps from process capture to a verdict that an analyst can check.
 
-The approach is grounded in academic research on fileless malware detection, process injection techniques (T1055), and the application of large language models to structured forensic reasoning. The architecture is inspired by the Argus framework for automated memory forensics and extends it with a modern graphical interface, multi-LLM reasoning, MITRE ATT&CK mapping, and YARA-based pattern detection.
+The approach is grounded in academic research on fileless malware detection, process injection techniques (T1055), and the application of large language models to structured forensic reasoning. The architecture is inspired by the Argus framework for automated memory forensics and adds a graphical interface, two LLM agents and MITRE ATT&CK mapping.
 
 ## License
 
