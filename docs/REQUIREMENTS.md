@@ -2,24 +2,24 @@
 
 Where the FYP report and the research paper disagree, the code follows the paper. The last section lists those places.
 
-"Linux" and "Windows" say where an automated test ran. The Windows tests run on GitHub Actions (`.github/workflows/windows.yml`).
+All tests run on Linux and, through GitHub Actions (`.github/workflows/windows.yml`), on Windows Server 2022. "Windows" marks tests that use the real Windows function.
 
 ## Functional requirements
 
 | ID | State | Where | Tested |
 |---|---|---|---|
-| FR-1.1 list processes with all fields | Done | `server/monitor.py` | Linux, Windows |
-| FR-1.2 classify each process | Done. The bands are benign, unknown, suspicious, potentially malicious | `server/pipeline/triage.py` | Linux |
-| FR-1.3 signatures protect trusted programs | Done. Signed and in a trusted folder never goes above "unknown" | `triage.py`, `evidence.py` | Linux (rule), Windows (reading signatures) |
+| FR-1.1 list processes with all fields | Done | `server/monitor.py` | Windows |
+| FR-1.2 classify each process | Done. The bands are benign, unknown, suspicious, potentially malicious | `server/pipeline/triage.py` | Yes |
+| FR-1.3 signatures protect trusted programs | Done. Signed and in a trusted folder never goes above "unknown" | `triage.py`, `evidence.py` | Windows |
 | FR-1.4 dump a process, with path, size, SHA-256 | Done with ProcDump, `MiniDumpWriteDump` or `comsvcs.dll`. Magnet RAM Capture cannot dump one process, it takes all RAM | `server/acquisition.py` | Windows, each of the three |
-| FR-1.5 start and stop the scan | Done. Nothing restarts it after a stop | `monitor.py`, Process Monitor page | Linux |
-| FR-1.6 live counts on the dashboard | Done | Dashboard page | Linux |
-| FR-2.1 send metadata and dump details to the agent | Done, with user names and secrets hidden | `server/pipeline/judge.py` | Linux, fake model |
-| FR-2.2 structured JSON from the agent | Done | `judge.py`, `prompts.py` | Linux, fake model |
-| FR-2.3 run only the recommended plugins, streamed | Done. All six run if the agent names none that exist | `api_server.py` | Linux, fake model |
-| FR-2.4 30-second limit, then live fallback | Done | `server/pipeline/checks.py` | Linux |
-| FR-2.5 verdict, confidence, risk score, summary, steps | Done | `judge.py`, Verdict page | Linux, fake model |
-| FR-2.6 export the report | Done as HTML next to the JSON | `server/case_report.py` | Linux |
+| FR-1.5 start and stop the scan | Done. Nothing restarts it after a stop | `monitor.py`, Process Monitor page | Yes |
+| FR-1.6 live counts on the dashboard | Done | Dashboard page | Yes |
+| FR-2.1 send metadata and dump details to the agent | Done, with user names and secrets hidden | `server/pipeline/judge.py` | Yes, with a fake model |
+| FR-2.2 structured JSON from the agent | Done | `judge.py`, `prompts.py` | Yes, with a fake model |
+| FR-2.3 run only the recommended plugins, streamed | Done. All six run if the agent names none that exist | `api_server.py` | Yes, with a fake model |
+| FR-2.4 30-second limit, then live fallback | Done | `server/pipeline/checks.py` | Yes |
+| FR-2.5 verdict, confidence, risk score, summary, steps | Done | `judge.py`, Verdict page | Yes, with a fake model |
+| FR-2.6 export the report | Done as HTML next to the JSON | `server/case_report.py` | Yes |
 | FR-2.7 key encrypted with DPAPI | Done for OpenAI and Anthropic. Without DPAPI the key is refused | `server/keystore.py` | Windows |
 
 ## Non-functional requirements
