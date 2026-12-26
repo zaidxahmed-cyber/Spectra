@@ -123,7 +123,7 @@ def test_dump_counts_and_reaches_agent1(client, model, monkeypatch):
     events(client.post("/api/forensics/analyze", json={"pid": os.getpid()}))
     sent = json.loads(model.requests[-1]["messages"][1]["content"])["evidence"]
     assert sent["process"]["pid"] == os.getpid() and sent["process"]["path"] and sent["triage"]["band"]
-    assert sent["process_dump"]["sha256"] == "ab" * 32
+    assert "full dump" in sent["process_dump"]
 
 
 def test_failed_dump_says_why(client):

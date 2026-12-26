@@ -269,10 +269,16 @@ def _without_memory_bytes(finding: Dict[str, Any]) -> Dict[str, Any]:
 
 def for_model(record: Dict[str, Any]) -> Dict[str, Any]:
     """The part of a check record that a model sees: worst findings first, with a cap."""
-    findings = sorted(record.get("findings") or [], key=lambda f: _SEVERITY_ORDER.get(str(f.get("severity")), 1))
+    findings = record.get("findings") or []
+    # Autorun entries of other programs are for the person who reads the page. They say nothing about this process.
+    unrelated = [f for f in findings if f.get("severity") == "LOW" and (f.get("points_to_target") is False or "not linked to the examined process" in str(f.get("reason")))]
+    findings = sorted((f for f in findings if f not in unrelated), key=lambda f: _SEVERITY_ORDER.get(str(f.get("severity")), 1))
     out = {key: record.get(key) for key in ("check", "title", "status", "source", "proxy", "summary", "error")}
     if record.get("status") == "ok":
         out.pop("error")
+        raised = sum(1 for f in findings if f.get("severity") in ("HIGH", "MEDIUM"))
+        if record.get("check") in SPECTRA_CHECKS:
+            out["summary"] = f"{raised} suspicious finding(s) about this process"
     out["findings"] = [_without_memory_bytes(f) for f in findings[:MAX_FINDINGS_FOR_MODEL]]
     if len(findings) > MAX_FINDINGS_FOR_MODEL:
         out["findings_left_out"] = len(findings) - MAX_FINDINGS_FOR_MODEL

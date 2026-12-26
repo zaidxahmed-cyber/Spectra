@@ -261,5 +261,5 @@ def run_live_plugin(plugin_key: str, pid: int = 0) -> Dict[str, Any]:
         return {**result, "summary": f"{title}: check failed.", "error": f"{type(exc).__name__}: {exc}"}
     raised = sum(1 for f in findings if f["severity"] in ("HIGH", "MEDIUM"))
     result.update(findings=findings, total_findings=len(findings),
-                  summary=f"{title}: {raised} suspicious of {len(findings)} observed.")
+                  summary=f"{title}: {raised} suspicious finding(s) on the running system.")
     return result

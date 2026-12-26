@@ -39,8 +39,8 @@ def process_view(evidence: Dict[str, Any]) -> Dict[str, Any]:
         view["triage"] = evidence["triage"]
     dump = evidence.get("dump") or {}
     if dump.get("sha256"):
-        view["process_dump"] = {"size": dump.get("size"), "sha256": dump["sha256"],
-                                "note": "spectra_codeinjection and spectra_hollowing read it"}
+        # No size: small models took a normal size for a sign of hidden code.
+        view["process_dump"] = "SPECTRA took a full dump. spectra_codeinjection and spectra_hollowing read it."
     return view
 
 

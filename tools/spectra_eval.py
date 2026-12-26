@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT))
 
 import psutil  # noqa: E402
 
-from server import acquisition, config as app_config  # noqa: E402
+from server import acquisition, config as app_config, launch  # noqa: E402
 from server.pipeline import baselines, checks, evidence as ev, features, judge, stats, triage  # noqa: E402
 from server.pipeline.labels import LABELS, NO_VERDICT  # noqa: E402
 
@@ -193,8 +193,8 @@ def cmd_collect(args) -> int:
     if args.pid:
         root = args.pid
     else:
-        root = subprocess.Popen(row["launch_command"], cwd=row["working_folder"] or None, shell=False if os.name == "nt" else True,
-                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
+        launched = launch.start(row["launch_command"], row["working_folder"])
+        root, timeline["started_as_child_of"] = launched["pid"], launched["parent"]
     watcher = Watcher(root, clock)
     print(f"{args.sample} run {args.run}: watching PID {root} for {args.observe} s")
     while watcher.elapsed() < args.observe:

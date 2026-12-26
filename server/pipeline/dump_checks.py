@@ -162,7 +162,7 @@ def hollowing(dump: Minidump, pid: int, name: str) -> List[Finding]:
     if not compared:
         out.append(_row(pid, name, "INFO", "The program has no fixed code to compare (packed program)", main.path))
     else:
-        out.append(_row(pid, name, "INFO", f"Compared {compared // 1024} KB of code in memory with the file", main.path))
+        out.append(_row(pid, name, "INFO", f"Compared {compared // 1024} KB of code in memory with the program file: {'some of it differs, see above' if changes else 'it is the same'}", main.path))
     return out
 
 

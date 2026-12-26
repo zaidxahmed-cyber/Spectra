@@ -6,12 +6,15 @@ the dump, and the bytes that are written do nothing useful. Only for testing
 the memory checks.
 """
 import ctypes
-import subprocess
+import sys
 import time
 from ctypes import wintypes
 from pathlib import Path
 
 import psutil
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from server import launch  # noqa: E402
 
 PING = r"C:\Windows\System32\PING.EXE"
 RWX, RX = 0x40, 0x20
@@ -19,9 +22,9 @@ RWX, RX = 0x40, 0x20
 
 class Paused:
     def __init__(self, command):
-        self.process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.pid = launch.start(command)["pid"]
+        self.process = psutil.Process(self.pid)
         time.sleep(4)
-        self.pid = self.process.pid
         self.name = Path(command[0]).name
         psutil.Process(self.pid).suspend()
         self.api = k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -40,7 +43,7 @@ class Paused:
 
     def __exit__(self, *exc):
         self.process.kill()
-        self.process.wait()
+        self.process.wait(10)
 
     def allocate(self, data, protection):
         address = self.api.VirtualAllocEx(self.handle, None, len(data), 0x3000, RWX)
