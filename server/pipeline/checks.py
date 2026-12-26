@@ -124,6 +124,20 @@ def volatility_command() -> List[str]:
     return [found] if found else []
 
 
+def image_info_path(image: Path) -> Path:
+    """What is known about a RAM image: when it was taken, with which tool, and where its page table is."""
+    return image.with_name(image.name + ".json")
+
+
+def _volatility_environment(image: str) -> Dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k != "SPECTRA_CR3"}
+    try:
+        env["SPECTRA_CR3"] = str(json.loads(image_info_path(Path(image)).read_text(encoding="utf-8")).get("cr3") or "")
+    except (OSError, ValueError, AttributeError):
+        pass
+    return env
+
+
 def _no_window() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -144,7 +158,7 @@ def run_volatility(plugin: str, image: str, pid: Optional[int], timeout: int = V
     shown = subprocess.list2cmdline(["vol"] + command[len(base):])
     try:
         done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=timeout, creationflags=_no_window())
+                              timeout=timeout, env=_volatility_environment(image), creationflags=_no_window())
     except subprocess.TimeoutExpired:
         return {"rows": None, "error": f"Volatility did not finish in {timeout} s", "command": shown, "returncode": None}
     except OSError as exc:

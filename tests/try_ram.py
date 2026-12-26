@@ -10,38 +10,39 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "custom plugins")]
 
+from altered_process import PING, RWX, Paused  # noqa: E402
 from server import acquisition  # noqa: E402
 from server.pipeline import checks  # noqa: E402
 
 
 def main() -> int:
     image = Path(sys.argv[1])
-    target = subprocess.Popen(["powershell", "-NoProfile", "-Command", "Start-Sleep 3000"])
-    time.sleep(3)
+    altered = Paused([PING, "-n", "3000", "127.0.0.1"])
+    altered.allocate(Path(PING).read_bytes(), RWX)
+    target = subprocess.Popen([r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "-NoProfile", "-Command", "Get-Process | Out-Null; Start-Sleep 3000"])
+    time.sleep(8)
     try:
         info = acquisition.capture_ram(image)
         print(f"Captured {info['size'] / 2 ** 30:.1f} GB with {info['tool']} in {info['duration_s']} s. {info['message']}")
-        done = subprocess.run([*checks.volatility_command(), "-vvvvv", "-f", str(image), "windows.info.Info"], capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", timeout=900)
-        print(done.stdout[:1500], "\n".join(line[:300] for line in done.stderr.splitlines() if "volatility3.plugins" not in line)[-14000:])
-        from server import pmem
-        cr3, base = 0x7D5000, 0xFFFFF80046A00000
-        with open(image, "rb") as raw:
-            def page(at):
-                raw.seek(at)
-                return raw.read(4096)
-            table = page(cr3)
-            print("tables", sum(b != 0 for b in table), [(i, hex(int.from_bytes(table[8*i:8*i+8], "little"))) for i in range(512) if table[8*i] & 1])
+        about = checks.run_volatility("windows.info.Info", str(image), None, timeout=900)
+        print("\n".join(f"  {r['Variable']}: {r['Value']}" for r in about["rows"] or []) or about["error"])
         failed = []
         for name in [*checks.SPECTRA_CHECKS, *checks.VOLATILITY_CHECKS]:
             record = checks.run_check(name, target.pid, str(image), allow_live=False, timeout=900)
             print(f"{name}: {record['status']}, {record['source']}, {record['duration_s']} s. {record['summary'] or record['error'][-600:]}")
+            for f in record["findings"][:12]:
+                print(f"    [{f['severity']}] {f['reason']} {str(f['detail'])[:110]}" if "severity" in f else f"    {str(f)[:150]}")
             if record["status"] != "ok" or record["source"] != "memory_image":
                 failed.append(name)
+        record = checks.run_check("spectra_codeinjection", altered.pid, str(image), allow_live=False, timeout=900)
+        print("Program with a second program in its memory:", *[f"  [{f['severity']}] {f['reason']}" for f in record["findings"]], sep="\n")
+        if not any(f["severity"] == "HIGH" for f in record["findings"]):
+            failed.append("injected program not found")
         print("Failed: " + ", ".join(failed) if failed else "All checks read the RAM image")
         return bool(failed)
     finally:
         target.kill()
+        altered.__exit__()
 
 
 if __name__ == "__main__":

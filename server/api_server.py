@@ -256,10 +256,6 @@ def auto_dump(record: Dict[str, Any]) -> None:
 RAM_IMAGE = config.MEMORY_IMAGES_DIR / "memory.raw"
 
 
-def _image_info_path(image: Path) -> Path:
-    return image.with_name(image.name + ".json")
-
-
 def current_memory_image() -> Optional[Dict[str, Any]]:
     """The newest RAM image with the time its capture started, or None. Process dumps are not RAM images."""
     images = [p for kind in ("*.raw", "*.mem", "*.vmem", "*.img") for p in config.MEMORY_IMAGES_DIR.glob(kind)]
@@ -267,7 +263,7 @@ def current_memory_image() -> Optional[Dict[str, Any]]:
         return None
     path = max(images, key=lambda p: p.stat().st_mtime)
     try:
-        info = json.loads(_image_info_path(path).read_text(encoding="utf-8"))
+        info = json.loads(checks.image_info_path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         info = {}
     return {**info, "path": str(path), "size": path.stat().st_size}
@@ -297,9 +293,7 @@ def acquire_ram():
 def run_ram_capture() -> None:
     emit_log("RAM capture started")
     try:
-        _image_info_path(RAM_IMAGE).unlink(missing_ok=True)
         info = acquisition.capture_ram(RAM_IMAGE, lambda size: socketio.emit("ram_progress", {"written": size}))
-        _image_info_path(RAM_IMAGE).write_text(json.dumps(info, indent=2), encoding="utf-8")
         # The first Volatility run downloads the Windows symbols. Doing it now keeps the checks inside their time limit.
         socketio.emit("ram_progress", {"written": info["size"], "preparing": True})
         prepared = checks.run_volatility("windows.info.Info", str(RAM_IMAGE), None, timeout=600)

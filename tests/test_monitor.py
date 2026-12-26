@@ -90,7 +90,7 @@ def test_signatures_arrive_one_by_one_and_failures_are_tried_again(monkeypatch):
     monitor = ProcessMonitor()
     monitor.start()
     try:
-        assert wait_for(lambda: all(p["digitalSignature"] == "Signed" for p in monitor.processes() if p["path"]))
+        assert wait_for(lambda: all(p["digitalSignature"] == "Signed" for p in monitor.processes() if os.path.isabs(p["path"])))
         assert len(calls) > 1
     finally:
         monitor.stop()

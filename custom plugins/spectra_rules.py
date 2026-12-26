@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 Finding = Dict[str, Any]
 
@@ -162,10 +162,70 @@ def assess_connection(remote_ip: str, state: str) -> Finding:
     return finding("LOW", "Local or private address, or a listening socket", external=False)
 
 
-def assess_memory_region(protection: str, has_mz: bool) -> Finding:
-    if has_mz:
-        return finding("HIGH", f"{protection} memory without a backing file holds a PE (MZ) header, a sign of injected code")
-    return finding("MEDIUM", f"{protection} memory with content and no backing file")
+# Programs that hold these modules make code at run time, so executable private memory is normal in them.
+CODE_GENERATORS = {
+    "clr.dll": ".NET", "coreclr.dll": ".NET", "clrjit.dll": ".NET", "mscorwks.dll": ".NET",
+    "jscript9.dll": "JavaScript", "chakra.dll": "JavaScript", "chakracore.dll": "JavaScript", "v8.dll": "JavaScript",
+    "chrome.dll": "JavaScript", "msedge.dll": "JavaScript", "libcef.dll": "JavaScript", "libglesv2.dll": "JavaScript",
+    "node.exe": "JavaScript", "xul.dll": "JavaScript", "jvm.dll": "Java",
+}
+SMALL_STUB_BYTES = 64
+
+# Code that finds Windows functions by itself. A normal compiler never writes these bytes.
+SHELLCODE = (
+    (re.compile(rb"\xfc\x48\x83\xe4\xf0\xe8"), "the start of common 64-bit shellcode"),
+    (re.compile(rb"\xfc\xe8.\x00\x00\x00\x60", re.S), "the start of common 32-bit shellcode"),
+    (re.compile(rb"\x65\x48\x8b[\x04\x0c\x14\x1c\x24\x2c\x34\x3c]\x25\x60\x00\x00\x00|\x65\x48\x8b[\x40-\x7f]\x60"),
+     "code that reads the process block to find Windows functions"),
+    (re.compile(rb"\x64\xa1\x30\x00\x00\x00|\x64\x8b[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]\x30\x00\x00\x00"),
+     "code that reads the process block to find Windows functions"),
+)
+
+def code_generators(module_names: Iterable[str]) -> List[str]:
+    names = {name.lower() for name in module_names if name}
+    found = {CODE_GENERATORS[name] for name in names if name in CODE_GENERATORS}
+    if any(name.startswith("libffi") for name in names):
+        found.add("libffi")
+    return sorted(found)
+
+
+def is_pe(data: bytes) -> bool:
+    at = int.from_bytes(data[0x3C:0x40], "little")
+    return data[:2] == b"MZ" and 0 < at < len(data) - 4 and data[at:at + 4] == b"PE\0\0"
+
+
+def starts_like_code(data: bytes) -> bool:
+    """Run-time compilers begin a block with a heap header or with zeros. Injected code begins with instructions."""
+    return data[0x10:0x14] != b"\xee\xff\xee\xff" and data[:8] != bytes(8)
+
+
+def assess_private_code(what: str, data: bytes, makes_code: List[str], whole_block: bool,
+                        thread_starts: int = 0, threads_inside: int = 0) -> Optional[Finding]:
+    """
+    Judge executable memory that no program file backs. None means it is empty.
+
+    whole_block  it was allocated writable and executable in one piece, as injected code is.
+                 Run-time compilers reserve first and commit later.
+    """
+    filled = len(data) - data.count(0)
+    if not filled:
+        return None
+    marks = [text for pattern, text in SHELLCODE if pattern.search(data)]
+    if is_pe(data):
+        return finding("HIGH", f"{what} holds a whole program (PE header), a sign of injected code")
+    if thread_starts:
+        return finding("HIGH", f"A thread was started inside {what}, a sign of injected code")
+    if marks:
+        return finding("HIGH", f"{what} holds {marks[0]}")
+    if data[:2] == b"MZ":
+        return finding("HIGH", f"{what} starts with a program header (MZ), a sign of injected code")
+    if filled < SMALL_STUB_BYTES:
+        return finding("LOW", f"{what} holds only {filled} bytes, as small hooks do")
+    if makes_code and ("libffi" in makes_code or not whole_block or not starts_like_code(data)):
+        return finding("LOW", f"{what}, expected because this process makes code at run time ({', '.join(makes_code)})")
+    if threads_inside:
+        return finding("HIGH", f"A thread is running code in {what}")
+    return finding("MEDIUM", f"{what} holds code or data")
 
 
 def basename(path: str) -> str:

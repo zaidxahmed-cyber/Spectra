@@ -8,7 +8,9 @@ RAM image: the WinPmem driver with the reader in pmem.py, or Magnet RAM Capture 
 """
 
 import ctypes
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional
 import psutil
 
 from server import config
+from server.pipeline.checks import image_info_path
 from server.pipeline.evidence import now_iso, sha256_file
 
 RAM_TIMEOUT_S = 3600
@@ -160,6 +163,7 @@ def capture_ram(image: Path, progress: Callable[[int], None] = lambda written: N
     """Capture all RAM into `image`. The start time is saved because it decides which processes the image can show."""
     # A failed capture must not leave the previous image looking current.
     image.unlink(missing_ok=True)
+    image_info_path(image).unlink(missing_ok=True)
     tool = check_ram_capture(image.parent)
     info: Dict[str, Any] = {"path": str(image), "tool": tool.name, "started_at": now_iso(), "started_at_epoch": time.time()}
     clock = time.perf_counter()
@@ -181,4 +185,9 @@ def capture_ram(image: Path, progress: Callable[[int], None] = lambda written: N
         image.unlink(missing_ok=True)
         raise AcquisitionError(f"The capture wrote {size / 1024 ** 2:.0f} MB, which is not a complete image. "
                                + (said or f"{tool_label(tool)} gave no reason, exit code {running.returncode}. Antivirus can block the driver."))
-    return {**info, "size": size, "message": said}
+    info.update(size=size, message=said)
+    page_table = re.search(r"CR3 (0x[0-9a-f]+)", said)
+    if page_table:
+        info["cr3"] = page_table[1]
+    image_info_path(image).write_text(json.dumps(info, indent=2), encoding="utf-8")
+    return info

@@ -6,7 +6,9 @@ not need a RAM image. Volatility is not involved: it needs the kernel's own
 structures, and a process dump does not hold them.
 """
 
+import importlib.util
 import re
+import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -15,42 +17,26 @@ from server.pipeline.pe_image import MAX_FILE_BYTES, PEError, PEFile, changed_co
 
 Finding = Dict[str, Any]
 
+
+def _load_rules():
+    """The rules that the Volatility plugins use as well. The folder name has a space, so it is no package."""
+    root = Path(getattr(sys, "_MEIPASS", "")) if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("spectra_rules", root / "custom plugins" / "spectra_rules.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+rules = _load_rules()
+
 SCAN_BYTES = 4 * 1024 * 1024
-SMALL_STUB_BYTES = 64
 STOMP_BYTES = 256
 MODULE_FILE_LIMIT = 64 * 1024 * 1024
 REPLACED_SHARE = 0.25
 
-# Programs that hold these modules make code at run time, so executable private memory is normal in them.
-CODE_GENERATORS = {
-    "clr.dll": ".NET", "coreclr.dll": ".NET", "clrjit.dll": ".NET", "mscorwks.dll": ".NET",
-    "jscript9.dll": "JavaScript", "chakra.dll": "JavaScript", "chakracore.dll": "JavaScript", "v8.dll": "JavaScript",
-    "chrome.dll": "JavaScript", "msedge.dll": "JavaScript", "libcef.dll": "JavaScript", "libglesv2.dll": "JavaScript",
-    "node.exe": "JavaScript", "xul.dll": "JavaScript", "jvm.dll": "Java",
-}
-FOREIGN_FUNCTION_LIBRARIES = ("libffi",)
-
-# Code that finds Windows functions by itself. A normal compiler never writes these bytes.
-SHELLCODE = (
-    (re.compile(rb"\xfc\x48\x83\xe4\xf0\xe8"), "the start of common 64-bit shellcode"),
-    (re.compile(rb"\xfc\xe8.\x00\x00\x00\x60", re.S), "the start of common 32-bit shellcode"),
-    (re.compile(rb"\x65\x48\x8b[\x04\x0c\x14\x1c\x24\x2c\x34\x3c]\x25\x60\x00\x00\x00|\x65\x48\x8b[\x40-\x7f]\x60"),
-     "code that reads the process block to find Windows functions"),
-    (re.compile(rb"\x64\xa1\x30\x00\x00\x00|\x64\x8b[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]\x30\x00\x00\x00"),
-     "code that reads the process block to find Windows functions"),
-)
-
 # Functions that report scripts and events to Windows and to antivirus. Malware turns them off by overwriting their start.
 REPORTING = {"amsi.dll": ("AmsiScanBuffer", "AmsiScanString", "AmsiOpenSession", "AmsiInitialize"),
              "ntdll.dll": ("EtwEventWrite", "EtwEventWriteFull", "NtTraceEvent")}
-
-
-def _is_pe(data: bytes) -> bool:
-    try:
-        PEFile(data)
-        return True
-    except PEError:
-        return False
 
 
 def _row(dump_pid: int, name: str, severity: str, reason: str, detail: str = "") -> Finding:
@@ -59,52 +45,6 @@ def _row(dump_pid: int, name: str, severity: str, reason: str, detail: str = "")
 
 def _where(region: Region) -> str:
     return f"{region.base:#x}-{region.end - 1:#x}"
-
-
-def generators(dump: Minidump) -> List[str]:
-    found = {CODE_GENERATORS[m.name] for m in dump.modules if m.name in CODE_GENERATORS}
-    if any(m.name.startswith(FOREIGN_FUNCTION_LIBRARIES) for m in dump.modules):
-        found.add("libffi")
-    return sorted(found)
-
-
-def _starts_like_code(region: Region, data: bytes) -> bool:
-    """
-    Tells an injected block from the bookkeeping memory of .NET or a browser.
-
-    Injected code is allocated writable and executable in one piece and starts with instructions. Run-time
-    compilers reserve first and commit later, or begin a block with a heap header or with zeros.
-    """
-    heap_header = data[0x10:0x14] == b"\xee\xff\xee\xff"
-    return (region.allocation_protect == 0x40 and region.base == region.allocation_base
-            and not heap_header and data[:8] != bytes(8))
-
-
-def assess_region(region: Region, data: bytes, makes_code: List[str], thread_starts: int, threads_inside: int) -> Optional[Finding]:
-    """Judge one executable region that no program file backs. None means it is empty."""
-    filled = len(data) - data.count(0)
-    if not filled:
-        return None
-    kind = "mapped" if region.kind == MEM_MAPPED else "private"
-    what = f"{region.protection} {kind} memory without a program file"
-    marks = [text for pattern, text in SHELLCODE if pattern.search(data)]
-    if data[:2] == b"MZ" and _is_pe(data):
-        severity, reason = "HIGH", f"{what} holds a whole program (PE header), a sign of injected code"
-    elif thread_starts:
-        severity, reason = "HIGH", f"A thread was started inside {what}, a sign of injected code"
-    elif marks:
-        severity, reason = "HIGH", f"{what} holds {marks[0]}"
-    elif data[:2] == b"MZ":
-        severity, reason = "HIGH", f"{what} starts with a program header (MZ), a sign of injected code"
-    elif filled < SMALL_STUB_BYTES:
-        severity, reason = "LOW", f"{what} holds only {filled} bytes, as small hooks do"
-    elif makes_code and ("libffi" in makes_code or not _starts_like_code(region, data)):
-        severity, reason = "LOW", f"{what}, expected because this process makes code at run time ({', '.join(makes_code)})"
-    elif threads_inside:
-        severity, reason = "HIGH", f"A thread is running code in {what}"
-    else:
-        severity, reason = "MEDIUM", f"{what} holds code or data"
-    return {"severity": severity, "reason": reason}
 
 
 def _open_file(path: str, wide: bool, limit: int) -> Optional[PEFile]:
@@ -130,14 +70,16 @@ def _patched_functions(file: PEFile, name: str, changes) -> List[str]:
 def code_injection(dump: Minidump, pid: int, name: str) -> List[Finding]:
     if not dump.regions:
         raise DumpError("the dump has no list of memory regions")
-    makes_code, out, quiet = generators(dump), [], []
+    makes_code, out, quiet = rules.code_generators(m.name for m in dump.modules), [], []
     for region in dump.regions:
         if region.state != MEM_COMMIT or region.kind == MEM_IMAGE or not region.executable:
             continue
         data = dump.read(region.base, min(region.size, SCAN_BYTES))
         starts = sum(1 for t in dump.threads if t.start and region.base <= t.start < region.end)
         inside = sum(1 for t in dump.threads if t.instruction and region.base <= t.instruction < region.end)
-        found = assess_region(region, data, makes_code, starts, inside)
+        found = rules.assess_private_code(
+            f"{region.protection} {'mapped' if region.kind == MEM_MAPPED else 'private'} memory without a program file", data, makes_code,
+            whole_block=region.allocation_protect == 0x40 and region.base == region.allocation_base, thread_starts=starts, threads_inside=inside)
         if not found:
             continue
         row = _row(pid, name, found["severity"], found["reason"], f"{_where(region)} first bytes {data[:16].hex()}")
