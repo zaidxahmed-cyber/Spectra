@@ -37,6 +37,7 @@ jobs:
       - name: Unpack the release zip and use START.bat
         run: |
           python tools/make_release.py release.zip
+          if ($LASTEXITCODE) { git diff --stat; exit 1 }
           Expand-Archive release.zip "$env:RUNNER_TEMP/a folder"
           python tests/try_exe.py "$env:RUNNER_TEMP/a folder/Spectra/START.bat" window-start-bat.png
       - uses: actions/upload-artifact@v4

@@ -28,8 +28,9 @@ def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
-    if git("status", "--porcelain", "--untracked-files=no").strip():
-        print("Commit your changes first, or VERSION.json would name the wrong version.")
+    changed = git("status", "--porcelain", "--untracked-files=no").strip()
+    if changed:
+        print(f"Commit your changes first, or VERSION.json would name the wrong version:\n{changed}")
         return 1
     pages = ROOT / "dist" / "spa"
     if not (pages / "index.html").exists():
