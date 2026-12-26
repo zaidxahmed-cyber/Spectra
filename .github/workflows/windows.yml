@@ -55,37 +55,35 @@ jobs:
   ram:
     runs-on: windows-2022
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        method: ["0", "1", "2", "open"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: python -m pip install -r requirements.txt
-      - run: Get-PSDrive -PSProvider FileSystem; (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
-      - run: python tests/try_ram.py D:/ram/memory.raw
-      - name: Why the driver did not load
-        if: failure()
-        run: |
-          mkdir C:/t | Out-Null; $env:TEMP = $env:TMP = "C:\t"
-          ./server/winpmem_mini_x64.exe -h 2>&1
-          "--- capture to a short path"
-          ./server/winpmem_mini_x64.exe D:\m.raw 2>&1 | Select-Object -First 40
-          "--- driver by hand"
-          ./server/winpmem_mini_x64.exe -d C:\t\pm.sys 2>&1
-          Get-ChildItem C:/t
-          $env:PSModulePath = ""
-          powershell -NoProfile -Command "Get-AuthenticodeSignature C:/t/pm.sys | Format-List Status,StatusMessage; (Get-AuthenticodeSignature C:/t/pm.sys).SignerCertificate | Format-List Subject,Issuer,NotAfter"
-          foreach ($file in "C:\t\pm.sys", "C:\t\pm.tmp") {
-            Copy-Item C:/t/pm.sys C:/t/pm.tmp
-            "--- $file"
-            sc.exe create pmem type= kernel binPath= $file
-            sc.exe start pmem
-            python -c "import ctypes; k=ctypes.WinDLL('kernel32',use_last_error=True); k.CreateFileW.restype=ctypes.c_void_p; [print(oct(a), hex(k.CreateFileW(r'\\\\.\pmem',a,3,None,3,0x80,None) or 0), ctypes.get_last_error()) for a in (0x80000000,0xC0000000)]"
-            ./server/winpmem_mini_x64.exe D:\m2.raw 2>&1 | Select-Object -First 30
-            sc.exe query pmem
-            sc.exe stop pmem
-            sc.exe delete pmem
+      - run: |
+          mkdir C:/t | Out-Null
+          if ("${{ matrix.method }}" -eq "open") {
+            ./server/winpmem_mini_x64.exe -d C:\t\pm.sys
+            sc.exe create pmtest type= kernel binPath= C:\t\pm.sys
+            sc.exe start pmtest
+            '
+          import ctypes
+          from ctypes import wintypes
+          k = ctypes.WinDLL("kernel32", use_last_error=True)
+          k.CreateFileW.restype = wintypes.HANDLE
+          k.QueryDosDeviceW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+          names = ctypes.create_unicode_buffer(65536)
+          n = k.QueryDosDeviceW(None, names, 65536)
+          print([x for x in names[:n].split("\0") if "mem" in x.lower() or "bina" in x.lower()])
+          for access in (0x80000000, 0xC0000000):
+              h = k.CreateFileW("\\\\.\\pmem", access, 3, None, 3, 0x80, None)
+              print(hex(access), h, ctypes.get_last_error())
+            ' | Set-Content C:/t/open.py
+            python C:/t/open.py
+          } else {
+            ./server/winpmem_mini_x64.exe -${{ matrix.method }} D:\m.raw 2>&1 | Select-Object -First 40
+            "exit $LASTEXITCODE"
+            Get-ChildItem D:\m.raw
           }
-          Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager';StartTime=(Get-Date).AddMinutes(-5)} | Where-Object Id -in 7045,7000,7026 | Format-List TimeCreated,Id,Message
           exit 0
