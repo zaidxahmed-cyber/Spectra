@@ -38,7 +38,7 @@ def test_ram_image_must_be_complete(windows, monkeypatch, tmp_path, written, com
     image = tmp_path / "images" / "memory.raw"
     monkeypatch.setattr(psutil, "virtual_memory", lambda: types.SimpleNamespace(total=1000))
     monkeypatch.setattr(acquisition, "ram_tool", lambda: tmp_path / "winpmem_mini_x64.exe")
-    monkeypatch.setattr(acquisition, "_start", lambda tool, path: path.write_bytes(b"x" * written) and types.SimpleNamespace(poll=lambda: 1, returncode=1))
+    monkeypatch.setattr(acquisition, "_start", lambda tool, path, log: path.write_bytes(b"x" * written) and types.SimpleNamespace(poll=lambda: 1, returncode=1))
     if complete:
         info = acquisition.capture_ram(image)
         assert info["size"] == written and info["started_at_epoch"] and info["tool"] == "winpmem_mini_x64.exe"
