@@ -33,16 +33,16 @@ class SpectraNetActivity(interfaces.plugins.PluginInterface):
                 pid = int(pid) if pid is not None else -1
                 if pid not in targets:
                     continue
-                remote, state = "", "LISTEN/UDP"
+                remote, port, state = "", 0, "LISTEN/UDP"
                 if isinstance(item, network._TCP_ENDPOINT):
                     remote = f"{item.get_remote_address()}"
-                    state = item.State.description
+                    port, state = int(item.RemotePort), item.State.description
                     detail = f"{item.get_local_address()}:{int(item.LocalPort)} -> {remote}:{int(item.RemotePort)} {state}"
                 else:
                     detail = f"port {int(item.Port)} {state}"
             except (exceptions.InvalidAddressException, ValueError):
                 continue
-            found = rules.assess_connection(remote, state)
+            found = rules.assess_connection(remote, state, targets[pid], port)
             yield common.row(pid, targets[pid], found["severity"], found["reason"], detail)
 
     def run(self):

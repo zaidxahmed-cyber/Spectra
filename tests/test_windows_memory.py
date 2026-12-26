@@ -71,6 +71,13 @@ def test_whole_program_in_private_memory(ping, tmp_path):
     assert found[0]["severity"] == "HIGH" and "whole program" in found[0]["reason"]
 
 
+def test_32_bit_program(tmp_path):
+    with Paused([PING.replace("System32", "SysWOW64"), "-n", "300", "127.0.0.1"]) as target:
+        assert look(target, tmp_path) == {"codeinjection": [], "hollowing": []}
+        target.allocate(open(PING, "rb").read(), RX)
+        assert look(target, tmp_path)["codeinjection"][0]["severity"] == "HIGH"
+
+
 def test_thread_in_private_memory(ping, tmp_path):
     ping.paused_thread_at(ping.allocate(FILLER, RX))
     found = look(ping, tmp_path)["codeinjection"]

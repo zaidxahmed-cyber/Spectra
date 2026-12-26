@@ -45,6 +45,8 @@ EXPECTED_FOLDERS["explorer.exe"] = "c:\\windows\\"
 
 SCRIPT_HOSTS = {"powershell.exe", "pwsh.exe", "cmd.exe", "rundll32.exe", "regsvr32.exe",
                 "mshta.exe", "wscript.exe", "cscript.exe"}
+# Web, mail, name lookup, remote shell, push messages, calls.
+USUAL_PORTS = {22, 25, 53, 80, 110, 143, 443, 465, 587, 853, 993, 995, 3478, 5222, 5228, 8080, 8443}
 DOCUMENT_APPS = {"winword.exe", "excel.exe", "powerpnt.exe", "outlook.exe", "onenote.exe",
                  "acrord32.exe", "acrobat.exe"}
 
@@ -156,9 +158,15 @@ def is_external_ip(ip: str) -> bool:
                 or address.is_unspecified or address.is_multicast)
 
 
-def assess_connection(remote_ip: str, state: str) -> Finding:
+def assess_connection(remote_ip: str, state: str, name: str = "", port: int = 0) -> Finding:
+    """Almost every program goes online, so an external address counts only for script hosts and unusual ports."""
     if is_external_ip(remote_ip):
-        return finding("MEDIUM", f"Connection to external address {remote_ip} ({state or 'no state'})", external=True)
+        what = f"onnection to external address {remote_ip} port {port} ({state or 'no state'})"
+        if (name or "").lower() in SCRIPT_HOSTS:
+            return finding("MEDIUM", f"{name.lower()} has a c{what}", external=True)
+        if port not in USUAL_PORTS:
+            return finding("MEDIUM", f"C{what}, an unusual port", external=True)
+        return finding("LOW", f"C{what}", external=True)
     return finding("LOW", "Local or private address, or a listening socket", external=False)
 
 
@@ -167,7 +175,7 @@ CODE_GENERATORS = {
     "clr.dll": ".NET", "coreclr.dll": ".NET", "clrjit.dll": ".NET", "mscorwks.dll": ".NET",
     "jscript9.dll": "JavaScript", "chakra.dll": "JavaScript", "chakracore.dll": "JavaScript", "v8.dll": "JavaScript",
     "chrome.dll": "JavaScript", "msedge.dll": "JavaScript", "libcef.dll": "JavaScript", "libglesv2.dll": "JavaScript",
-    "node.exe": "JavaScript", "xul.dll": "JavaScript", "jvm.dll": "Java",
+    "node.exe": "JavaScript", "d3d10warp.dll": "software graphics", "xul.dll": "JavaScript", "jvm.dll": "Java",
 }
 SMALL_STUB_BYTES = 64
 
@@ -180,6 +188,10 @@ SHELLCODE = (
     (re.compile(rb"\x64\xa1\x30\x00\x00\x00|\x64\x8b[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]\x30\x00\x00\x00"),
      "code that reads the process block to find Windows functions"),
 )
+
+# These patch their own code while they start.
+SELF_CHANGING = {"clr.dll", "coreclr.dll", "mscorwks.dll", "jvm.dll"}
+
 
 def code_generators(module_names: Iterable[str]) -> List[str]:
     names = {name.lower() for name in module_names if name}
@@ -195,8 +207,12 @@ def is_pe(data: bytes) -> bool:
 
 
 def starts_like_code(data: bytes) -> bool:
-    """Run-time compilers begin a block with a heap header or with zeros. Injected code begins with instructions."""
-    return data[0x10:0x14] != b"\xee\xff\xee\xff" and data[:8] != bytes(8)
+    """
+    Run-time compilers begin a block with a heap header, zeros or a table of numbers. Injected code begins with
+    instructions, and six FF bytes in a row there are a negative number, not instructions.
+    """
+    heap = b"\xee\xff\xee\xff"
+    return heap not in (data[0x10:0x14], data[0x08:0x0C]) and data[:4] != bytes(4) and data[2:8] != b"\xff" * 6
 
 
 def assess_private_code(what: str, data: bytes, makes_code: List[str], whole_block: bool,

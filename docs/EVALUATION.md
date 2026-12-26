@@ -54,7 +54,7 @@ For each sample and each run number from 1 to 3 (5 is better):
 
 `--network` must say what the VM really had: `none`, `simulated` (INetSim or FakeNet) or `live`.
 
-`--memory-image` adds a file as large as the VM's RAM, so give the VM 4 GB. If disk space is short, use it for run 1 of each sample. Without it, the injection and hollowing checks are only proxies and the paper cannot claim memory analysis.
+`--memory-image` adds a file as large as the VM's RAM, so give the VM 4 GB. If disk space is short, use it for run 1 of each sample. Without it, injection and hollowing are read from the process dump, so do not use `--no-dump`. The paper must then say "process dump" and not "Volatility" for these two checks.
 
 The runner picks the process to examine by a fixed rule: highest triage score in the process tree of the sample, then the earliest seen. A process that was created through WMI or injected into is not in that tree. If you start or attach by hand, use `--pid` and say so in the paper.
 
@@ -133,7 +133,7 @@ It saves program names, no paths or command lines.
 | `trivial` | Signed and in a trusted folder means benign |
 | `triage` | Score above 0 |
 | `rules` | Any YARA hit in the process dump, or any rule-based indicator |
-| `rules_features` | Weighted score. The weights were set by hand, never fitted. Memory features count only if a RAM image was analysed |
+| `rules_features` | Weighted score. The weights were set by hand, never fitted. Memory features count only if a RAM image or process dump was analysed |
 | `checks_only` | One HIGH finding, or MEDIUM findings from two checks. No model |
 | `agent2_only` | All six checks, then Agent 2 |
 | `full` | Agent 1 picks checks, then Agent 2 |

@@ -61,6 +61,14 @@ def test_hollowing():
     assert rules.assess_image_mapping("averyverylongna", mapped_file="\\x\\averyverylongname.exe", **ok) == []
 
 
+def test_connections_count_only_where_they_are_unusual():
+    severity = lambda *a: rules.assess_connection(*a)["severity"]  # noqa: E731
+    assert severity("8.8.8.8", "ESTABLISHED", "chrome.exe", 443) == "LOW"
+    assert severity("8.8.8.8", "ESTABLISHED", "PowerShell.exe", 443) == "MEDIUM"
+    assert severity("8.8.8.8", "ESTABLISHED", "chrome.exe", 4444) == "MEDIUM"
+    assert severity("10.0.0.1", "ESTABLISHED", "powershell.exe", 443) == "LOW"
+
+
 def test_external_address():
     assert rules.is_external_ip("8.8.8.8") and rules.is_external_ip("::ffff:8.8.8.8")
     assert not any(rules.is_external_ip(ip) for ip in ("10.0.0.1", "127.0.0.1", "::1", "0.0.0.0", "", "bad"))

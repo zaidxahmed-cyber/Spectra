@@ -78,7 +78,7 @@ def examine(pid, folder, signed):
     found = evidence.run_checks(pid, dump=dump, process_name=process["name"])
     path.unlink()
     sign = signed.setdefault(process["path"], evidence.signature(process["path"])) if process["path"] not in signed else signed[process["path"]]
-    alarms = [(name[8:], f["severity"], f["reason"]) for name, r in found.items() for f in r["findings"] if f["severity"] in ("HIGH", "MEDIUM")]
+    alarms = [(name[8:], f["severity"], f["reason"], str(f.get("detail", ""))[:110]) for name, r in found.items() for f in r["findings"] if f["severity"] in ("HIGH", "MEDIUM")]
     broken = [f"{name}: {r['error'] or r['fallback_reason']}" for name, r in found.items() if r["status"] != "ok" or r["proxy"]]
     scored = triage.score(process["name"], process["path"], process["cpu_percent"], process["memory_mb"], process["connections"])
     return {"name": process["name"], "size": dump["size"] // 2 ** 20, "slowest": max(r["duration_s"] for r in found.values()), "alarms": alarms,
@@ -88,9 +88,10 @@ def examine(pid, folder, signed):
 
 def main() -> int:
     folder, signed, rows, skipped = Path(tempfile.mkdtemp()), {}, [], []
-    started = {}
+    started, waiting = {}, []  # a console program ends when its input is closed, so keep hold of it
     for title, command in ordinary(folder).items():
-        started[title] = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
+        waiting.append(subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        started[title] = waiting[-1].pid
     time.sleep(25)
     mine = {pid: title for title, pid in started.items()}
     own = {os.getpid(), *(p.pid for p in psutil.Process().parents())}
@@ -113,6 +114,7 @@ def main() -> int:
     lines = [f"Processes examined: {len(rows)} ({sum(r['title'][0] != '(' for r in rows)} started for this test). Could not be dumped: {len(skipped)}.",
              f"False alarms of the memory checks: {len(memory)} of {len(rows)}.",
              f"Called malicious by the six checks alone, without a model: {sum(r['checks_only'] == 'Malicious' for r in rows)} of {len(rows)}.",
+             f"Flagged by the paper's triage score: {sum(r['triage'] > 0 for r in rows)} of {len(rows)}.",
              f"Memory could not be read: {sum(bool(r['broken']) for r in rows)}. Slowest check: {max(r['slowest'] for r in rows)} s.",
              f"Signatures: {dict(Counter(r['signature'] for r in rows))}"]
     print("\n".join(["", *lines, "", "Alarms:", *[f"  {r['title']} {r['name']}: {a}" for r in rows for a in r["alarms"]], "", "Not dumped:", *skipped]))

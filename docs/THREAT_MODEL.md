@@ -33,7 +33,8 @@ The risk score of each agent is the model's own estimate. It is not a measured p
 ## Evasion
 
 - **Triage:** a quiet process with a normal name, under 50% CPU and 300 MB, with no outside connection, gets score 0 and is not flagged.
-- **Live checks:** without a RAM image, `spectra_codeinjection` reads only the command line and `spectra_hollowing` only tests if the program file exists. Injected code is invisible to both. The records say `"proxy": true`.
+- **Process dump checks:** they show the moment of the dump. Code that ran and cleaned up before it is gone. In programs that make code at run time (.NET, browsers, Java), executable memory counts only if it was allocated in one writable and executable piece and starts like code, holds a program or shellcode, or a thread starts in it. An attacker who knows this can hide there. The region is still listed as LOW.
+- **Live stand-ins:** if a process cannot be dumped, `spectra_codeinjection` reads only the command line and `spectra_hollowing` only tests if the program file exists. Injected code is invisible to both. The records say `"proxy": true`.
 - **Memory plugins:** `spectra_codeinjection` looks for private memory that is writable and executable. Code that is no longer writable is only found if the changed pages are still marked as written. Legitimate JIT engines trigger it.
 - **Admin rights:** malware with kernel access can hide from psutil and disturb a RAM capture.
 - **Short life:** a process that ends before collection cannot be examined. The runner records it as `no_target`, and it counts as wrong.

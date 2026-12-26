@@ -146,7 +146,7 @@ def _check_netactivity(pid: int) -> List[Dict[str, Any]]:
             continue
         for conn in connections:
             remote = conn.raddr.ip if conn.raddr else ""
-            found = rules.assess_connection(remote, conn.status or "")
+            found = rules.assess_connection(remote, conn.status or "", _attr(proc, "name", ""), conn.raddr.port if conn.raddr else 0)
             out.append(_tag(
                 proc, found,
                 local=f"{conn.laddr.ip}:{conn.laddr.port}" if conn.laddr else "",

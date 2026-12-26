@@ -1,6 +1,6 @@
 # SPECTRA
 
-A Windows desktop application for triage of possible fileless malware. SPECTRA records process and host metadata, runs six forensic checks, and asks two LLM agents for a verdict. With a full RAM image, the checks run as Volatility 3 plugins. Without one, they read the live system and say so. Developed as a Final Year Project at FAST NUCES Islamabad.
+A Windows desktop application for triage of possible fileless malware. SPECTRA records process and host metadata, runs six forensic checks, and asks two LLM agents for a verdict. Injection and hollowing are read from the real memory of the process. With a full RAM image, all six checks run as Volatility 3 plugins. Developed as a Final Year Project at FAST NUCES Islamabad.
 
 ## Table of Contents
 
@@ -25,9 +25,9 @@ A Windows desktop application for triage of possible fileless malware. SPECTRA r
 
 1. **Monitoring.** `psutil` and WMI list processes as they start.
 2. **Triage.** Three yes/no criteria give a score from 0 to 100. A process is flagged when the score is above 0.
-3. **Acquisition.** ProcDump writes a process dump, which is hashed. WinPmem can capture full RAM (administrator).
+3. **Acquisition.** ProcDump writes a full dump of the process, which is hashed. The triage takes one by itself if there is none. The WinPmem driver can capture full RAM (administrator).
 4. **Agent 1** reads metadata only and chooses which checks to run.
-5. **Checks** run on the RAM image, or on the live system as a fallback. Each result records its source.
+5. **Checks** run on the RAM image if there is one. Otherwise injection and hollowing read the process dump, and the other four read the live system. Each result records its source.
 6. **Agent 2** answers `MALICIOUS`, `SUSPICIOUS`, `INCONCLUSIVE` or `BENIGN`, with evidence and MITRE ATT&CK techniques.
 7. The whole case is saved as JSON: evidence, both replies, the model that answered, tokens, cost and time per step.
 
@@ -119,16 +119,16 @@ Spectra/
 
 ## Detection Capabilities
 
-| Check | With a full RAM image | Live fallback |
+| Check | With a full RAM image (Volatility 3) | Without one |
 |---|---|---|
 | Parent-child | Parent compared with the one Windows would use | Same |
 | Execution path | System names in the wrong folder, programs in user-writable folders | Same |
 | Registry persistence | Autorun and debugger keys from the hives in memory | Live registry, also per-user COM keys |
-| Code injection | Private writable and executable memory, PE headers inside it | **Proxy:** suspicious command lines only |
-| Process hollowing | Claimed image compared with the image mapped in memory | **Proxy:** whether the program file exists |
+| Code injection | Private writable and executable memory, PE headers and shellcode inside it | **Process dump:** the same, plus threads started in such memory, and AMSI, ETW or other library code overwritten in memory |
+| Process hollowing | Claimed image compared with the image mapped in memory | **Process dump:** what is mapped at the image base, and the code in memory compared with the program file |
 | Network activity | Sockets in memory, including closed ones | Open sockets |
 
-Volatility cannot read ProcDump files. It needs a full image, captured while the process runs.
+Volatility cannot read ProcDump files, so SPECTRA reads them itself (`server/pipeline/minidump.py`, `dump_checks.py`). If a process cannot be dumped, as with protected Windows processes, injection and hollowing fall back to stand-ins: suspicious command lines, and whether the program file exists. The page shows them as LIVE PROXY.
 
 ## Prerequisites
 
@@ -195,7 +195,7 @@ Open **Memory Dumps**, type a name or PID and click **Take Dump**. The file goes
 
 ### Step 4: Run the DFIR agent
 
-Open **DFIR Agent** and select the process. For real memory checks, click **Capture RAM** first, while the process runs, and wait until it finishes. Then click **Run Forensic Triage**.
+Open **DFIR Agent** and select the process. Click **Run Forensic Triage**. SPECTRA dumps the process, reads its memory and runs the checks. Agent 1's picks come first and are marked. Untick **Also run the checks Agent 1 did not pick** to run only those, as in the paper. **Capture RAM** is optional: it takes the whole RAM for Volatility, needs administrator rights and as much free disk space as you have RAM.
 
 ### Step 5: Read the verdict
 
@@ -238,7 +238,7 @@ Simulates a process hollowing carrier masquerading as `svchost.exe`:
 2. Open SPECTRA and go to **Process Monitor** to find the process
 3. Dump it from the **Memory Dumps** page
 4. Run **DFIR Agent** and then **Verdict Agent** on the dump
-5. Read the verdict. The model decides it, so it can differ between runs. The memory regions are only visible with a full RAM image
+5. Read the verdict. The model decides it, so it can differ between runs. The code injection check should name the memory regions
 
 ## Environment Variables
 

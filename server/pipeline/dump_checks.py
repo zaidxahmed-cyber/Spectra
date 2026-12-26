@@ -43,6 +43,18 @@ def _row(dump_pid: int, name: str, severity: str, reason: str, detail: str = "")
     return {"pid": dump_pid, "name": name, "severity": severity, "reason": reason, "detail": detail}
 
 
+def _grouped(rows: List[Finding]) -> List[Finding]:
+    """One line for each kind of finding. A process can have dozens of regions with the same story."""
+    out: Dict[str, Finding] = {}
+    for row in rows:
+        first = out.setdefault(row["reason"], {**row, "count": 0})
+        first["count"] += 1
+    for row in out.values():
+        if row["count"] == 1:
+            del row["count"]
+    return list(out.values())
+
+
 def _where(region: Region) -> str:
     return f"{region.base:#x}-{region.end - 1:#x}"
 
@@ -79,7 +91,7 @@ def code_injection(dump: Minidump, pid: int, name: str) -> List[Finding]:
         inside = sum(1 for t in dump.threads if t.instruction and region.base <= t.instruction < region.end)
         found = rules.assess_private_code(
             f"{region.protection} {'mapped' if region.kind == MEM_MAPPED else 'private'} memory without a program file", data, makes_code,
-            whole_block=region.allocation_protect == 0x40 and region.base == region.allocation_base, thread_starts=starts, threads_inside=inside)
+            whole_block=region.kind != MEM_MAPPED and region.allocation_protect == 0x40 and region.base == region.allocation_base, thread_starts=starts, threads_inside=inside)
         if not found:
             continue
         row = _row(pid, name, found["severity"], found["reason"], f"{_where(region)} first bytes {data[:16].hex()}")
@@ -90,7 +102,7 @@ def code_injection(dump: Minidump, pid: int, name: str) -> List[Finding]:
         if module.base == main:
             continue  # the hollowing check compares the program itself
         file = _open_file(module.path, dump.is_64bit, MODULE_FILE_LIMIT)
-        if file is None or file.is_dotnet:
+        if file is None or file.is_dotnet or module.name in rules.SELF_CHANGING:
             continue
         try:
             loaded = PEFile(dump.read(module.base, 0x1000))
@@ -110,7 +122,7 @@ def code_injection(dump: Minidump, pid: int, name: str) -> List[Finding]:
         elif changes:
             quiet.append(_row(pid, name, "LOW", f"{len(changes)} small change(s) in the code of {module.name}, as antivirus hooks make",
                               module.path))
-    return out + quiet[:20]
+    return _grouped(out) + _grouped(quiet)
 
 
 def hollowing(dump: Minidump, pid: int, name: str) -> List[Finding]:
