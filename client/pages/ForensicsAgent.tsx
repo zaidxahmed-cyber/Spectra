@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Loader2, AlertCircle, Copy, CheckCheck, ChevronDown, ArrowRight, CheckCircle2, XCircle, Clock } from 'lucide-react';
 import { useScanContext } from '@/lib/ScanContext';
 import { API_BASE_URL, MemoryImage, memoryAPI } from '@/lib/api';
-import { CheckRecord, assessmentStyles, bandStyle, readEvents, riskText, sourceLabel } from '@/lib/pipeline';
+import { CheckRecord, assessmentStyles, bandStyle, checksFor, findingColor, findingDetail, readEvents, riskText, sourceLabel } from '@/lib/pipeline';
 import ModelSettings from '@/components/ModelSettings';
 
 // ─────────────────────────────────────────────────────────────
@@ -25,6 +25,7 @@ interface Agent1Result {
 
 interface PluginExecEntry {
   name: string;
+  chosen: boolean;
   status: 'pending' | 'running' | CheckRecord['status'];
   record?: CheckRecord;
 }
@@ -102,6 +103,8 @@ export default function ForensicsAgent() {
   const [pluginsDone, setPluginsDone] = useState(false);
   const [activeTab, setActiveTab] = useState<'report' | 'plugins' | 'json'>('report');
   const [imageNote, setImageNote] = useState('');
+  const [step, setStep] = useState('');
+  const [runAll, setRunAll] = useState(true);
   const [ram, setRam] = useState<{ tool: string; capturing: boolean; image: MemoryImage | null; progress: string }>(
     { tool: '', capturing: false, image: null, progress: '' });
 
@@ -158,6 +161,7 @@ export default function ForensicsAgent() {
   const choices = useMemo(() => {
     const dumped = new Set(dumps.map(d => d.pid));
     return processes
+      .filter(p => !p.isSpectra)
       .map(p => ({ ...p, dumped: dumped.has(p.pid) }))
       .sort((a, b) => Number(b.dumped) - Number(a.dumped) || b.suspicionScore - a.suspicionScore || a.name.localeCompare(b.name));
   }, [processes, dumps]);
@@ -187,14 +191,17 @@ export default function ForensicsAgent() {
       let outcome: any = null;
       await readEvents(response, (event) => {
         if (event.content) { text += event.content; setRawStream(text); }
+        if (event.type === 'status') setStep(event.text);
         if (event.type === 'result') outcome = event;
       });
       if (!outcome) throw new Error('Agent 1 stopped before it finished');
 
       const { agent1, case_id: caseId } = outcome;
       setImageNote(outcome.memory_image.usable
-        ? 'Checks read the full memory image.'
-        : `Checks read the live system, not memory: ${outcome.memory_image.problem.replace(/\.$/, '')}. Injection and hollowing are only proxies then.`);
+        ? 'The checks read the full memory image.'
+        : outcome.dump.path
+          ? 'Injection and hollowing read the memory of this process. The other checks read the running system.'
+          : `No memory could be read, so injection and hollowing are only stand-ins. ${outcome.dump.error || ''}`);
       if (agent1.error) setError(`Agent 1 gave no readable report, so all six checks run. ${agent1.error}`);
       setJsonResult(agent1.report);
       setActiveTab('plugins');
@@ -208,14 +215,14 @@ export default function ForensicsAgent() {
 
   const runPlugins = async (caseId: string, agent1: { report: Agent1Result; checks_to_run: string[] }) => {
     setIsRunningPlugins(true);
-    setPluginExecLog(agent1.checks_to_run.map(name => ({ name, status: 'pending' })));
+    setPluginExecLog(checksFor(agent1.checks_to_run, runAll).map(name => ({ name, status: 'pending', chosen: agent1.checks_to_run.includes(name) })));
     const update = (name: string, change: Partial<PluginExecEntry>) =>
       setPluginExecLog(prev => prev.map(e => (e.name === name ? { ...e, ...change } : e)));
     try {
       const response = await fetch(`${API_BASE_URL}/api/forensics/run-plugins/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ case_id: caseId }),
+        body: JSON.stringify({ case_id: caseId, all: runAll }),
       });
       await readEvents(response, (event) => {
         if (event.type === 'plugin-start') update(event.plugin, { status: 'running' });
@@ -308,9 +315,9 @@ export default function ForensicsAgent() {
           <div>
             <div style={secHdr}>RAM Image</div>
             <p style={{ margin: "0 0 8px", fontSize: 11, lineHeight: 1.5, color: ram.image ? "#34d399" : "#94a3b8" }}>
-              {ram.image
+              {ram.capturing ? 'This takes some minutes. Keep SPECTRA open.' : ram.image
                 ? `${fmtBytes(ram.image.size)}${ram.image.started_at ? `, captured ${new Date(ram.image.started_at).toLocaleString()}` : ''}`
-                : ram.tool ? `No image yet. The checks need one to read real memory. Tool: ${ram.tool}.` : 'No capture tool found in the tools folder.'}
+                : ram.tool ? `Optional. Without it, SPECTRA reads the memory of the chosen process only. With it, Volatility reads all of RAM. Windows asks for permission. Tool: ${ram.tool}.` : 'No capture tool found in the tools folder.'}
             </p>
             <button disabled={!ram.tool || ram.capturing} onClick={captureRam}
               style={{ width: "100%", padding: "10px 14px", fontSize: 12, fontWeight: 700, letterSpacing: "0.1em", borderRadius: 10, fontFamily: "'Rajdhani',sans-serif", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, border: "1px solid rgba(6,182,212,0.45)", background: "rgba(6,182,212,0.14)", color: ram.capturing ? "#fbbf24" : "#22d3ee", opacity: ram.tool ? 1 : 0.4, cursor: ram.tool && !ram.capturing ? "pointer" : "not-allowed" }}>
@@ -320,8 +327,12 @@ export default function ForensicsAgent() {
         </div>
 
         <div style={{ flexShrink: 0, padding: 12, borderTop: "1px solid rgba(6,182,212,0.1)" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 11, color: "#cbd5e1", cursor: "pointer" }}>
+            <input type="checkbox" checked={runAll} disabled={isAnalyzing || isRunningPlugins} onChange={e => setRunAll(e.target.checked)} />
+            Also run the checks Agent 1 did not pick
+          </label>
           <Button onClick={runAnalysis} disabled={isAnalyzing || isRunningPlugins} className="w-full bg-[linear-gradient(135deg,#00cfff,#4c8fff)] hover:brightness-110 text-[#02111d] border border-cyan-400/30 shadow-[0_0_15px_rgba(0,207,255,0.2)] font-black uppercase tracking-[0.2em] text-xs h-12">
-            {isAnalyzing ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Analyzing...</> : isRunningPlugins ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Running Plugins...</> : <>Run Forensic Triage</>}
+            {isAnalyzing ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> {step || 'Analyzing...'}</> : isRunningPlugins ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Running Plugins...</> : <>Run Forensic Triage</>}
           </Button>
         </div>
       </div>
@@ -465,7 +476,8 @@ export default function ForensicsAgent() {
                             <span style={{ flex: "1 0 calc(100% - 19px)", width: 0, fontFamily: "monospace", fontSize: 10, textTransform: "uppercase", color: "#93c5fd", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={entry.name}>
                               {entry.record?.title || entry.name}
                             </span>
-                            {entry.record && <span title={entry.record.command} style={{ fontSize: 10, fontFamily: "monospace", color: entry.record.source === 'memory_image' ? "#34d399" : "#fbbf24", whiteSpace: "nowrap" }}>{sourceLabel(entry.record)} · {entry.record.duration_s?.toFixed(1)}s</span>}
+                            {entry.record && <span title={entry.record.command} style={{ fontSize: 10, fontFamily: "monospace", color: entry.record.proxy ? "#fbbf24" : entry.record.source === 'live_host' ? "#94a3b8" : "#34d399", whiteSpace: "nowrap" }}>{sourceLabel(entry.record)} · {entry.record.duration_s?.toFixed(1)}s</span>}
+                            {entry.chosen && <span style={{ fontSize: 10, fontFamily: "monospace", color: "#c084fc", whiteSpace: "nowrap" }}>AGENT 1 PICK</span>}
                           </div>
                           <div style={{ flex: 1, background: "#020810", padding: 8, overflow: "hidden" }}>
                             <div style={{ height: "100%", overflowY: "auto" }}>
@@ -474,9 +486,14 @@ export default function ForensicsAgent() {
                               </div>
                               {entry.record?.fallback_reason && <div style={{ fontSize: 10, color: "#fbbf24", lineHeight: 1.5, marginTop: 4 }}>{entry.record.fallback_reason}</div>}
                               {!!entry.record?.findings?.length && (
-                                <pre style={{ margin: "6px 0 0", fontSize: 10, fontFamily: "monospace", color: "#00ff88", whiteSpace: "pre-wrap", wordBreak: "break-word", lineHeight: 1.4 }}>
-                                  {JSON.stringify(entry.record.findings, null, 2)}
-                                </pre>
+                                <ul style={{ listStyle: "none", margin: "6px 0 0", padding: 0, fontSize: 10, fontFamily: "monospace", lineHeight: 1.45, wordBreak: "break-word", userSelect: "text" }}>
+                                  {entry.record.findings.map((finding, n) => (
+                                    <li key={n} style={{ marginBottom: 6, color: findingColor(finding.severity) }}>
+                                      {finding.severity ? <>[{finding.severity}] {finding.reason}</> : JSON.stringify(finding)}
+                                      {finding.severity && <div style={{ color: "#8494a9" }}>{findingDetail(finding)}</div>}
+                                    </li>
+                                  ))}
+                                </ul>
                               )}
                             </div>
                           </div>

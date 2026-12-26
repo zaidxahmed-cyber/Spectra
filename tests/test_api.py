@@ -40,9 +40,18 @@ def test_whole_flow(client, model):
     assert last["decision"]["raw_label"] == "SUSPICIOUS"
     assert last["risk_score"] == 55 and first["agent1"]["risk_score"] == 40
     saved = json.loads(Path(last["saved_to"]).read_text(encoding="utf-8"))
-    assert set(saved["latency"]["steps_s"]) == {"evidence", "agent1", "checks", "agent2"}
+    assert set(saved["latency"]["steps_s"]) == {"dump", "evidence", "agent1", "checks", "agent2"}
     assert saved["agent2"]["llm"]["model_returned"] == "fake-model-2026-01-01"
     assert saved["evidence"]["checks"] and saved["agent1"]["checks_requested"]
+
+
+def test_all_six_checks_on_request(client, model):
+    """Agent 1's picks run first. The case says which checks were added."""
+    case = {"case_id": events(client.post("/api/forensics/analyze", json={"pid": os.getpid()}))[-1]["case_id"]}
+    ran = [e["plugin"] for e in events(client.post("/api/forensics/run-plugins/stream", json={**case, "all": True})) if e["type"] == "plugin-complete"]
+    assert ran[:2] == ["spectra_execpath", "spectra_parentchild"] and len(set(ran)) == len(ran) == 6
+    saved = json.loads(Path(events(client.post("/api/forensics/verdict", json=case))[-1]["saved_to"]).read_text(encoding="utf-8"))
+    assert saved["agent1"]["checks_added_by_user"] == ran[2:]
 
 
 def test_verdict_comes_from_the_model(client, model):

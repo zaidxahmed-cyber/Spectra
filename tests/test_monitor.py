@@ -76,3 +76,33 @@ def test_a_reused_pid_becomes_a_new_record():
     monitor.start()
     assert monitor.get(pid)["name"] != "old program"
     monitor.stop()
+
+
+def test_signatures_arrive_one_by_one_and_failures_are_tried_again(monkeypatch):
+    calls = []
+
+    def answers(paths):
+        calls.append(list(paths))
+        for path in paths:
+            if len(calls) > 1 or path == sys.executable:
+                yield path, {"status": "Signed", "signer": "x"}
+    monkeypatch.setattr(monitor_module.evidence, "iter_signatures", answers)
+    monitor = ProcessMonitor()
+    monitor.start()
+    try:
+        assert wait_for(lambda: all(p["digitalSignature"] == "Signed" for p in monitor.processes() if p["path"]))
+        assert len(calls) > 1
+    finally:
+        monitor.stop()
+
+
+def test_spectra_does_not_flag_itself():
+    record = {"name": "a1.exe", "path": "C:\\Users\\x\\Downloads\\a1.exe", "cpuUsage": 99, "memoryUsage": 999, "networkConnections": [],
+              "digitalSignature": "Unknown"}
+    assert monitor_module.score(dict(record))["suspicionScore"] > 0
+    assert monitor_module.score({**record, "isSpectra": True})["suspicionScore"] == 0
+    monitor = ProcessMonitor()
+    monitor.start()
+    monitor.stop()
+    assert monitor.get(os.getpid())["isSpectra"]
+    assert not monitor.get(1)["isSpectra"] if os.getpid() != 1 and os.name != "nt" else True

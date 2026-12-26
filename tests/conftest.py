@@ -62,6 +62,7 @@ def model(monkeypatch, tmp_path):
     from server.agents import client
     monkeypatch.setattr(config, "ANALYSIS_DIR", tmp_path / "analysis")
     monkeypatch.setattr(config, "RESULTS_DIR", tmp_path / "results")
+    monkeypatch.setattr(config, "DUMPS_DIR", tmp_path / "dumps")
     monkeypatch.setattr(config, "PROCESSES_DIR", tmp_path)
     monkeypatch.setattr(client, "RETRY_WAIT_S", (0, 0))
     for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "SPECTRA_LLM_PROVIDER", "SPECTRA_LLM_MODEL", "SPECTRA_LLM_BASE_URL"):

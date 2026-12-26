@@ -2,6 +2,7 @@
 
 import csv
 import json
+import os
 import subprocess
 import sys
 import time
@@ -89,6 +90,25 @@ def test_live_checks(program):
         assert record["status"] == "ok" and record["source"] == "live_host", record
 
 
+def test_the_signature_column_is_filled():
+    """On a real PC every row once stayed Unknown."""
+    monitor = ProcessMonitor()
+    monitor.start()
+    try:
+        def missing():
+            return [p for p in monitor.processes() if p["status"] == "running" and p["path"] and p["digitalSignature"] == "Unknown"]
+        started = time.perf_counter()
+        done = wait_for(lambda: not missing(), 240)
+        rows = [p for p in monitor.processes() if p["path"]]
+        print(f"\n{len(rows)} rows, {len({p['path'] for p in rows})} files, {time.perf_counter() - started:.0f} s")
+        assert done, sorted({p["path"] for p in missing()})
+        assert sum(p["digitalSignature"] == "Signed" for p in rows) > len(rows) / 2
+        me = monitor.get(os.getpid())
+        assert me["isSpectra"] and me["suspicionScore"] == 0
+    finally:
+        monitor.stop()
+
+
 def test_benign_sample_end_to_end(model, tmp_path):
     fields = (ROOT / "eval" / "manifest_template.csv").read_text().splitlines()[0].split(",")
     manifest = tmp_path / "manifest.csv"
@@ -110,6 +130,9 @@ def test_benign_sample_end_to_end(model, tmp_path):
     assert saved["process"]["name"].lower() == "powershell.exe"
     assert saved["signature"]["status"] == "Signed"
     assert saved["dump"]["size"] > 1_000_000
+    for name in ("spectra_codeinjection", "spectra_hollowing"):
+        check = saved["checks"][name]
+        assert check["source"] == "process_dump" and not [f for f in check["findings"] if f["severity"] in ("HIGH", "MEDIUM")], check
     step("judge", "--runs", str(runs), "--provider", "local", "--model", "fake", "--base-url", model.url, "--repeats", "1")
     step("report", "--runs", str(runs))
     assert "B01" in (runs / "report.md").read_text(encoding="utf-8")

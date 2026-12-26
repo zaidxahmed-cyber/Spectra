@@ -230,12 +230,14 @@ def cmd_collect(args) -> int:
             points = (triage.NAME_POINTS * crit["unusual_name"] + triage.RESOURCE_POINTS * crit["high_resource_usage"]
                       + triage.NETWORK_POINTS * crit["unusual_network_activity"])
             document["triage"].update(score=points, flagged=points > 0, band=triage.band(points, process["path"], sign["status"]))
-            document["checks"] = ev.run_checks(target)
-            timeline["live_evidence_s"] = round(time.perf_counter() - step, 3)
+            timeline["metadata_s"] = round(time.perf_counter() - step, 3)
             if not args.no_dump:
                 step = time.perf_counter()
                 document["dump"] = attempt(acquisition.dump_process, target, folder / "process.dmp")
                 timeline["process_dump_s"] = round(time.perf_counter() - step, 3)
+            step = time.perf_counter()
+            document["checks"] = ev.run_checks(target, dump=document.get("dump"), process_name=process["name"])
+            timeline["checks_s"] = round(time.perf_counter() - step, 3)
             if args.memory_image:
                 document["memory_image"] = {**attempt(acquisition.capture_ram, folder / "memory.raw"), "usable": False,
                                             "problem": "not analysed yet, run the memory step"}
@@ -284,7 +286,7 @@ def cmd_memory(args) -> int:
             bad += 1
             continue
         document.setdefault("live_checks", document["checks"])
-        # Live results stay in place where a plugin failed.
+        # Results from the dump and the live system stay in place where a plugin failed.
         document["checks"] = {**document["live_checks"], **{n: c for n, c in found.items() if c["status"] == "ok"}}
         document["memory_image"] = {**image, "path": "memory.raw", "usable": True, "problem": "", "plugin_errors": errors}
         document["timeline"]["memory_analysis_s"] = round(sum(c["duration_s"] for c in found.values()), 3)
@@ -562,7 +564,7 @@ def build_report(runs: List[Dict[str, Any]]) -> str:
     rows = []
     for truth in ("Malicious", "Benign"):
         group = [r["evidence"]["timeline"] for r in runs if r["truth"] == truth and r["evidence"]["timeline"]["zero"] == "sample started"]
-        for key, title in (("first_flag_s", "First flag"), ("live_evidence_s", "Metadata and live checks"),
+        for key, title in (("first_flag_s", "First flag"), ("metadata_s", "Metadata and signature"), ("checks_s", "Six checks"),
                            ("process_dump_s", "Process dump"), ("memory_analysis_s", "Volatility plugins")):
             rows.append([truth, title, seconds([t[key] for t in group if t.get(key) is not None])])
         rows.append([truth, "Runs never flagged", f"{sum(t['first_flag_s'] is None for t in group)} of {len(group)}"])

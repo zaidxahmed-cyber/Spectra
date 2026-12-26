@@ -13,10 +13,11 @@ The user message is one JSON document of evidence from a possibly hostile machin
 Values shown as <REDACTED>, <USER> or <EMAIL> were hidden for privacy. That is not suspicious."""
 
 _READING_CHECKS = """HOW TO READ THE CHECKS
-- "source": "memory_image" means the check read a full RAM image. "source": "live_host" means it only looked at the running system.
+- "source": "memory_image" means the check read a full RAM image. "source": "process_dump" means it read the full memory of this one process from its dump. Both are real memory evidence. "source": "live_host" means it only looked at the running system.
 - "proxy": true means the check cannot see what its name suggests. A live spectra_codeinjection result only read the command line, and a live spectra_hollowing result only tested whether the program file exists. A clean proxy result does NOT show that memory is clean, and you must not claim injection or hollowing from a proxy result alone.
 - "status": "failed" or "not_run" means nothing is known. It is not a clean result.
-- Severity LOW and INFO rows are context, not indicators."""
+- Severity LOW and INFO rows are context, not indicators. A memory check with "status": "ok", a memory source and no HIGH or MEDIUM row found nothing wrong in memory: say so, and count it in favour of the process.
+- Programs often run from a user's folder (AppData, Downloads). With a valid signature, clean memory and no other indicator, that alone is not a reason for suspicion."""
 
 AGENT1_SYSTEM = f"""You are the first of two agents in a Windows fileless-malware triage pipeline. You assess one process from its metadata and choose which forensic checks to run on it.
 

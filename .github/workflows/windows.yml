@@ -30,6 +30,10 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: python -m pytest tests -v
+      - name: Show what the memory checks find in altered programs
+        run: python -m pytest tests/test_windows_memory.py -q -s
+      - name: Survey ordinary programs for false alarms
+        run: python tests/benign_survey.py
       - name: Build spectra.exe
         run: python -m PyInstaller spectra.spec --clean --noconfirm
       - name: Start spectra.exe and use it

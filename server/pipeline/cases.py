@@ -37,8 +37,8 @@ class Case:
         """Working time of the pipeline. Time spent waiting for the user is not in it."""
         return {"steps_s": {k: round(v, 3) for k, v in self.steps.items()},
                 "pipeline_s": round(sum(self.steps.values()), 3),
-                "definition": "pipeline_s is evidence + Agent 1 + checks + Agent 2. Clicks, the process dump and "
-                              "the RAM capture are not included."}
+                "definition": "pipeline_s is process dump + evidence + Agent 1 + checks + Agent 2. The dump counts only if "
+                              "the triage took it (step dump). Clicks and the RAM capture are not included."}
 
     def record(self) -> Dict[str, Any]:
         return {"schema": SCHEMA, "case_id": self.id, "saved_at": evidence_module.now_iso(),
@@ -103,8 +103,7 @@ def build_evidence(pid: int, stored: Dict[str, Any], dump: Dict[str, Any],
         "process": process, "process_running": running, "signature": signature,
         "triage": evidence_module.triage_result(process, signature["status"]),
         "monitor": {"first_seen_at": stored.get("firstSeenAt"), "flagged_at": stored.get("flaggedAt")},
-        "dump": {k: dump.get(v) for k, v in (("path", "dump_path"), ("size", "size"), ("sha256", "sha256"),
-                                             ("method", "method"))} if dump else {},
+        "dump": {k: dump[k] for k in ("path", "size", "sha256", "method", "timestamp", "error") if dump.get(k)},
         "memory_image": {**(image or {}), "usable": not problem, "problem": problem},
         "checks": {},
     }

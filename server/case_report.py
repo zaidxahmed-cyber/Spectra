@@ -50,6 +50,8 @@ def _source(check: Dict[str, Any]) -> str:
         return "no result"
     if check.get("source") == "memory_image":
         return "RAM image"
+    if check.get("source") == "process_dump":
+        return "memory of the process (dump)"
     return "running system, stand-in only" if check.get("proxy") else "running system"
 
 

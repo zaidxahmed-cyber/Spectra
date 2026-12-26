@@ -57,13 +57,14 @@ def _minidump_api(pid: int, path: Path) -> str:
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     dbghelp.MiniDumpWriteDump.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.HANDLE, wintypes.DWORD,
                                           ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
-    process = kernel32.OpenProcess(0x0400 | 0x0010, False, pid)  # query information, read memory
+    process = kernel32.OpenProcess(0x0400 | 0x0010 | 0x0040, False, pid)  # query information, read memory, handles
     if not process:
         return f"Windows error {ctypes.get_last_error()}"
     try:
         with open(path, "wb") as handle:
-            full_memory = 0x00000002
-            if not dbghelp.MiniDumpWriteDump(process, pid, msvcrt.get_osfhandle(handle.fileno()), full_memory, None, None, None):
+            # Full memory, handle data, unloaded modules, the list of memory regions, thread start addresses.
+            kind = 0x0002 | 0x0004 | 0x0020 | 0x0800 | 0x1000
+            if not dbghelp.MiniDumpWriteDump(process, pid, msvcrt.get_osfhandle(handle.fileno()), kind, None, None, None):
                 return f"Windows error {ctypes.get_last_error() & 0xFFFFFFFF}"
     finally:
         kernel32.CloseHandle(process)

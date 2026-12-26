@@ -40,7 +40,7 @@ def process_view(evidence: Dict[str, Any]) -> Dict[str, Any]:
     dump = evidence.get("dump") or {}
     if dump.get("sha256"):
         view["process_dump"] = {"size": dump.get("size"), "sha256": dump["sha256"],
-                                "note": "acquired and hashed only, its content was not analysed"}
+                                "note": "spectra_codeinjection and spectra_hollowing read it"}
     return view
 
 
@@ -64,9 +64,13 @@ def _has_image(evidence: Dict[str, Any]) -> bool:
     return bool((evidence.get("memory_image") or {}).get("usable"))
 
 
+def _has_dump(evidence: Dict[str, Any]) -> bool:
+    return bool((evidence.get("dump") or {}).get("path"))
+
+
 def agent1_prompt(evidence: Dict[str, Any]) -> Tuple[str, str, Dict[str, Any]]:
     view = process_view(evidence)
-    return _finish(AGENT1_SYSTEM, {"available_checks": checks_module.describe_checks(_has_image(evidence)),
+    return _finish(AGENT1_SYSTEM, {"available_checks": checks_module.describe_checks(_has_image(evidence), _has_dump(evidence)),
                                    "evidence": view}, view)
 
 

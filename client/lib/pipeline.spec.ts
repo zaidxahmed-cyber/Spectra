@@ -40,6 +40,7 @@ describe('labels', () => {
     expect(bandStyle('potentially_malicious').label).toBe('potentially malicious');
   });
   it('marks live proxies', () => {
+    expect(sourceLabel({ source: 'process_dump' })).toBe('PROCESS MEMORY');
     expect(sourceLabel({ source: 'live_host', proxy: true })).toBe('LIVE PROXY');
     expect(sourceLabel({ source: null })).toBe('NO RESULT');
   });

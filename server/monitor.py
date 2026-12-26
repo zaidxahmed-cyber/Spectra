@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Optional, Set
 
 import psutil
 
+from server import config
 from server.pipeline import evidence, triage
 
 try:
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 POLL_S = 0.5
 REFRESH_S = 3.0
+SIGNATURE_BATCH, SIGNATURE_TRIES = 40, 3
 CRITERIA = {"unusual_name": "Unusual name", "high_resource_usage": "High resource usage",
             "unusual_network_activity": "Network activity"}
 
@@ -50,8 +52,27 @@ def _connections_by_pid() -> Dict[int, List[Dict[str, str]]]:
     return found
 
 
+def own_processes() -> Set[int]:
+    """SPECTRA itself: this process, the launcher above it (START.bat, the Python of .venv) and everything below it."""
+    me = psutil.Process()
+    found = {me.pid}
+    try:
+        found |= {child.pid for child in me.children(recursive=True)}
+        for parent in me.parents():
+            if not (evidence._get(parent, "exe").lower().startswith(str(config.PROJECT_ROOT).lower())
+                    or "start.bat" in " ".join(evidence._get(parent, "cmdline", [])).lower() or evidence._get(parent, "exe") == me.exe()):
+                break
+            found.add(parent.pid)
+    except psutil.Error:
+        pass
+    return found
+
+
 def score(record: Record) -> Record:
-    """Add score, criteria and risk band to a record."""
+    """Add score, criteria and risk band to a record. SPECTRA's own processes are listed but never flagged."""
+    if record.get("isSpectra"):
+        record.update(suspicionScore=0, triggeredCriteria=[], classification="benign")
+        return record
     result = triage.score(record["name"], record["path"], record["cpuUsage"], record["memoryUsage"], record["networkConnections"])
     record["suspicionScore"] = result["score"]
     record["triggeredCriteria"] = [CRITERIA[name] for name, hit in result["criteria"].items() if hit]
@@ -73,6 +94,8 @@ class ProcessMonitor:
         self._records: Dict[int, Record] = {}
         self._handles: Dict[int, psutil.Process] = {}
         self._signatures: Dict[str, str] = {}
+        self._signature_tries: Dict[str, int] = {}
+        self._own: Set[int] = set()
 
     # ── control ──────────────────────────────────────────────────────────────
 
@@ -127,7 +150,7 @@ class ProcessMonitor:
                 "cpuUsage": 0.0, "memoryUsage": round(memory.rss / 1048576, 1) if memory else 0.0,
                 "createTime": datetime.fromtimestamp(created).isoformat(), "networkConnections": connections,
                 "digitalSignature": self._signatures.get(path, "Unknown"), "status": "running",
-                "firstSeenAt": now(), "isNewProcess": False,
+                "firstSeenAt": now(), "isNewProcess": False, "isSpectra": proc.pid in self._own,
             }
         proc.cpu_percent(None)  # the first call only starts the measurement
         return score(record)
@@ -152,6 +175,7 @@ class ProcessMonitor:
                 self._handles.pop(pid, None)
         if not fresh:
             return []
+        self._own = own_processes()
         connections = _connections_by_pid()
         names = {pid: r["name"] for pid, r in self._records.items()}
         names.update({p.pid: evidence._get(p, "name") for p in fresh})
@@ -191,6 +215,7 @@ class ProcessMonitor:
             known = self._records.get(pid)
             if stop.is_set() or (known and known["status"] == "running"):
                 return
+            self._own = own_processes()
             names = {p: r["name"] for p, r in self._records.items()}
             try:
                 record = self._add(psutil.Process(pid), [], names, new=True)
@@ -201,7 +226,8 @@ class ProcessMonitor:
                 self._records[pid] = score({
                     "pid": pid, "name": name, "path": "", "commandLine": "", "ppid": ppid, "parentName": names.get(ppid, ""),
                     "owner": "N/A", "cpuUsage": 0.0, "memoryUsage": 0.0, "createTime": None, "networkConnections": [],
-                    "digitalSignature": "Unknown", "status": "exited", "firstSeenAt": now(), "isNewProcess": True})
+                    "digitalSignature": "Unknown", "status": "exited", "firstSeenAt": now(), "isNewProcess": True,
+                    "isSpectra": pid in self._own or ppid in self._own})
                 record = dict(self._records[pid])
             self._on_new(record)
 
@@ -229,11 +255,22 @@ class ProcessMonitor:
                 self._on_refresh(self.processes())
 
     def _signature_loop(self, stop: threading.Event) -> None:
-        """Signatures take time to check, so they arrive after the process itself."""
-        while not stop.wait(1.0):
+        """Signatures take time to check, so they arrive after the process itself, the riskiest processes first."""
+        while not stop.wait(0.5):
             with self._lock:
-                wanted: Set[str] = {r["path"] for r in self._records.values() if r["path"]} - self._signatures.keys()
-            if wanted:
-                found = evidence.signatures(sorted(wanted)[:40])
+                waiting = sorted((r for r in self._records.values() if r["path"] and r["path"] not in self._signatures
+                                  and self._signature_tries.get(r["path"], 0) < SIGNATURE_TRIES), key=lambda r: -r["suspicionScore"])
+                wanted = list(dict.fromkeys(r["path"] for r in waiting))[:SIGNATURE_BATCH]
+                for path in wanted:
+                    self._signature_tries[path] = self._signature_tries.get(path, 0) + 1
+            for path, result in evidence.iter_signatures(wanted):
+                if stop.is_set():
+                    return
+                if result["status"] == "Unknown":
+                    continue
                 with self._lock:
-                    self._signatures.update({path: result["status"] for path, result in found.items()})
+                    self._signatures[path] = result["status"]
+                    for record in self._records.values():
+                        if record["path"] == path:
+                            record["digitalSignature"] = result["status"]
+                            score(record)

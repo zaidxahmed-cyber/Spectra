@@ -106,6 +106,26 @@ export function assessmentStyles(text?: string) {
 
 export function sourceLabel(entry: { source?: string | null; proxy?: boolean }) {
   if (entry.source === 'memory_image') return 'MEMORY IMAGE';
+  if (entry.source === 'process_dump') return 'PROCESS MEMORY';
   if (entry.source === 'live_host') return entry.proxy ? 'LIVE PROXY' : 'LIVE HOST';
   return 'NO RESULT';
+}
+
+const ALL_CHECKS = ['spectra_parentchild', 'spectra_execpath', 'spectra_regmonitor', 'spectra_codeinjection', 'spectra_hollowing', 'spectra_netactivity'];
+
+/** Agent 1's checks first, then the rest if the user wants all of them. The server uses the same order. */
+export function checksFor(chosen: string[], all: boolean) {
+  return all ? [...chosen, ...ALL_CHECKS.filter(name => !chosen.includes(name))] : chosen;
+}
+
+export function findingColor(severity?: string) {
+  return severity === 'HIGH' ? '#f87171' : severity === 'MEDIUM' ? '#fbbf24' : '#cbd5e1';
+}
+
+/** Everything a check says about a finding besides its severity and reason. */
+export function findingDetail(finding: Record<string, any>) {
+  return Object.entries(finding)
+    .filter(([key, value]) => !['pid', 'name', 'severity', 'reason'].includes(key) && value !== '' && value !== null && typeof value !== 'boolean')
+    .map(([key, value]) => (key === 'detail' ? value : `${key.replace(/_/g, ' ')}: ${value}`))
+    .join(', ');
 }

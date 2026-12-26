@@ -1,12 +1,14 @@
 """
 Runs SPECTRA's checks and says honestly where each result came from.
 
-With a full RAM image, a check runs as a Volatility 3 plugin. Without one, or if
-Volatility fails, the six SPECTRA checks fall back to the live host and the
-record says so ("source", "proxy", "fallback_reason").
+The first source that works is used, and the record names it ("source"):
 
-Per-process dumps from ProcDump are never given to Volatility. Its Windows
-plugins start from kernel structures, which only a full image holds.
+memory_image  a Volatility 3 plugin on a full RAM image
+process_dump  injection and hollowing only: SPECTRA's own reader on the dump of
+              the process (dump_checks.py). Volatility cannot read such a dump,
+              because its Windows plugins start from kernel structures.
+live_host     the running system. For injection and hollowing that is only a
+              stand-in, and the record says so ("proxy").
 """
 
 import importlib.util
@@ -19,6 +21,9 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from server.pipeline import dump_checks
+from server.pipeline.minidump import DumpError
 
 # The app gives each plugin 30 s and then reads the live system instead. The evaluation runner has no
 # live system to fall back to, so it passes a longer limit.
@@ -42,11 +47,15 @@ SPECTRA_CHECKS: Dict[str, Dict[str, Any]] = {
     "spectra_codeinjection": {
         "plugin": "spectra_codeinjection.SpectraCodeInjection", "title": "Code injection",
         "memory": "Finds private executable-and-writable memory, and PE headers inside it.",
+        "dump": "Reads the process dump: executable memory without a program file, PE headers and shellcode in it, "
+                "threads started there, and system libraries whose code was overwritten.",
         "live": "PROXY: only looks for encoded or in-memory commands in the command line. Reads no memory.",
         "live_is_proxy": True},
     "spectra_hollowing": {
         "plugin": "spectra_hollowing.SpectraHollowing", "title": "Process hollowing",
         "memory": "Compares the image the process claims to run with the one mapped at its image base.",
+        "dump": "Reads the process dump: what is mapped at the image base, and whether the program's code in memory "
+                "matches its file.",
         "live": "PROXY: only tests whether the program file still exists on disk. Reads no memory.",
         "live_is_proxy": True},
     "spectra_netactivity": {
@@ -91,13 +100,13 @@ def available_checks(has_memory_image: bool) -> List[str]:
     return list(SPECTRA_CHECKS) + (list(VOLATILITY_CHECKS) if has_memory_image else [])
 
 
-def describe_checks(has_memory_image: bool) -> List[Dict[str, Any]]:
+def describe_checks(has_memory_image: bool, has_dump: bool = False) -> List[Dict[str, Any]]:
     out = []
     for check_id in available_checks(has_memory_image):
         info = SPECTRA_CHECKS.get(check_id) or VOLATILITY_CHECKS[check_id]
-        out.append({"id": check_id, "title": info["title"],
-                    "source": "memory_image" if has_memory_image else "live_host",
-                    "what_it_does": info["memory"] if has_memory_image else info["live"]})
+        source = "memory_image" if has_memory_image else "process_dump" if has_dump and "dump" in info else "live_host"
+        text = {"memory_image": "memory", "process_dump": "dump", "live_host": "live"}[source]
+        out.append({"id": check_id, "title": info["title"], "source": source, "what_it_does": info[text]})
     return out
 
 
@@ -163,13 +172,16 @@ def _finding(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def run_check(name: str, pid: int, memory_image: str = "", image_problem: str = "",
-              allow_live: bool = True, timeout: int = VOL_TIMEOUT_S) -> Dict[str, Any]:
+              allow_live: bool = True, timeout: int = VOL_TIMEOUT_S, dump: str = "", dump_problem: str = "",
+              process_name: str = "") -> Dict[str, Any]:
     """
     Run one check for one process.
 
     memory_image   path of a full RAM image taken while the process was running
     image_problem  why there is no usable image; saved as the fallback reason
     allow_live     False when the process is gone, e.g. analysis on another PC
+    dump           path of a full dump of this process, for injection and hollowing
+    dump_problem   why there is no dump
     """
     check_id = normalise_check_id(name)
     record: Dict[str, Any] = {"check": check_id or str(name), "status": "failed", "source": None, "proxy": False,
@@ -206,7 +218,22 @@ def run_check(name: str, pid: int, memory_image: str = "", image_problem: str = 
             return record
         record["command"] = ran["command"]
 
-    record["fallback_reason"] = problem
+    if dump and "dump" in info:
+        try:
+            findings = dump_checks.run(check_id, dump, pid, process_name)
+            raised = sum(1 for f in findings if f["severity"] in ("HIGH", "MEDIUM"))
+            record.update(status="ok", source="process_dump", command=f"dump:{check_id}", findings=findings,
+                          fallback_reason=problem if memory_image else "",
+                          summary=f"{info['title']}: {raised} suspicious finding(s) in the memory of the process.",
+                          duration_s=round(time.perf_counter() - started, 3))
+            return record
+        except DumpError as exc:
+            dump_problem = str(exc)
+
+    if memory_image or check_id not in SPECTRA_CHECKS:
+        record["fallback_reason"] = problem
+    elif "dump" in info:
+        record["fallback_reason"] = f"{problem}, and {dump_problem or 'the process was not dumped'}"
     if check_id in SPECTRA_CHECKS and allow_live:
         live = _live_module().run_live_plugin(check_id, pid)
         record.update(source="live_host", proxy=info["live_is_proxy"], command=f"live:{check_id}",

@@ -18,6 +18,7 @@ export interface ProcessInfo {
   status: 'running' | 'exited';
   isNewProcess: boolean;
   digitalSignature: string;
+  isSpectra: boolean;
   suspicionScore: number;
   triggeredCriteria: string[];
   classification: string;
@@ -32,7 +33,7 @@ export interface DumpInfo {
   sha256: string;
   method: string;
   timestamp: string;
-  source: 'manual' | 'automatic';
+  source: 'manual' | 'automatic' | 'triage';
 }
 
 export interface ScanMetrics {

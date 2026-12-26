@@ -12,6 +12,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from conftest import FakeModel  # noqa: E402
+
 URL = "http://127.0.0.1:5001"
 
 
@@ -23,6 +26,27 @@ def call(path, body=None):
             return json.loads(response.read())
     except urllib.error.HTTPError as exc:
         raise SystemExit(f"{path} answered {exc.code}: {exc.read().decode(errors='replace')}")
+
+
+def stream(path, body):
+    request = urllib.request.Request(URL + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=600) as response:
+        lines = response.read().decode("utf-8").splitlines()
+    return [json.loads(line[6:]) for line in lines if line.startswith("data: {")]
+
+
+def triage_with_a_stand_in_model(pid):
+    """The whole triage as the page does it. The model is a stand-in, everything else is real."""
+    model = FakeModel()
+    call("/api/llm/config", {"provider": "local", "model": "stand-in", "base_url": model.url})
+    case = {"case_id": stream("/api/forensics/analyze", {"pid": pid})[-1]["case_id"]}
+    for event in stream("/api/forensics/run-plugins/stream", {**case, "all": True}):
+        if event["type"] == "plugin-complete":
+            record = event["record"]
+            print(f"  {record['title']}: {record['source']}, {record['duration_s']} s, {record['summary']}")
+            assert record["status"] == "ok" and not record["proxy"], record
+    last = stream("/api/forensics/verdict", case)[-1]
+    print(f"  Triage finished in {last['latency']['pipeline_s']} s")
 
 
 def screenshot(path):
@@ -61,7 +85,18 @@ def main() -> int:
         dump = call("/api/memory/dump", {"pid": target.pid})
         assert Path(dump["path"]).stat().st_size == dump["size"] > 1_000_000
         print(f"Dumped a process with {dump['method']}, {dump['size'] // 2 ** 20} MB")
-        assert not call("/api/scan/stop", {})["running"]
+        triage_with_a_stand_in_model(target.pid)
+        for _ in range(120):
+            rows = [p for p in call("/api/scan/status")["processes"] if p["path"] and p["status"] == "running"]
+            unknown = [p for p in rows if p["digitalSignature"] == "Unknown"]
+            if not unknown:
+                break
+            time.sleep(2)
+        print(f"Signature column: {len(rows) - len(unknown)} of {len(rows)} filled")
+        assert len(unknown) < len(rows) / 10, unknown
+        own = [p["name"] for p in rows if p["isSpectra"]]
+        print(f"SPECTRA's own processes, not scored: {own}")
+        assert own and not call("/api/scan/stop", {})["running"]
     finally:
         target.kill()
         subprocess.run(["taskkill", "/PID", str(app.pid), "/T", "/F"], capture_output=True)

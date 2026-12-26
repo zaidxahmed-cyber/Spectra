@@ -71,7 +71,7 @@ def rules_features(evidence: Dict[str, Any]) -> Dict[str, Any]:
         return _not_measured("the process dump was not scanned with YARA")
 
     memory = (evidence.get("checks") or {}).get("spectra_codeinjection") or {}
-    has_memory = memory.get("status") == "ok" and memory.get("source") == "memory_image"
+    has_memory = memory.get("status") == "ok" and memory.get("source") in ("memory_image", "process_dump")
     regions = [f for f in memory.get("findings", []) if f.get("severity") in ("HIGH", "MEDIUM")] if has_memory else []
     rwx = any("PAGE_EXECUTE_READWRITE" in str(f.get("reason")) for f in regions)
 

@@ -16,8 +16,9 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Set
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
+import psutil
 from flask import Flask, Response, jsonify, request, send_from_directory
 from flask_cors import CORS
 from flask_socketio import SocketIO
@@ -352,6 +353,28 @@ def open_case() -> cases.Case:
     return case
 
 
+def dump_for_triage(pid: int, stored: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
+    """The dump of this process, and whether it was taken now. Without one the memory checks have nothing to read."""
+    process = stored
+    if not stored:
+        try:
+            running = psutil.Process(pid)
+            process = {"pid": pid, "name": running.name(), "status": "running",
+                       "createTime": datetime.fromtimestamp(running.create_time()).isoformat()}
+        except psutil.Error as exc:
+            return {"error": f"the process could not be opened: {exc}"}, False
+    for dump in session.dumps:
+        if dump["pid"] == pid and dump["process_created"] == process.get("createTime") and Path(dump["path"]).exists():
+            return dump, False
+    if process["status"] == "exited":
+        return {"error": "the process ended before it was dumped"}, False
+    try:
+        return take_dump(process, "triage"), True
+    except acquisition.AcquisitionError as exc:
+        emit_log(str(exc), "warning")
+        return {"error": str(exc)}, True
+
+
 @app.route("/api/forensics/analyze", methods=["POST"])
 def forensics_analyze():
     """Open a case for a process and stream Agent 1's assessment."""
@@ -361,17 +384,20 @@ def forensics_analyze():
     except LLMError as exc:
         raise ApiError(str(exc))
     stored = monitor.get(pid) or {}
-    dump = next((d for d in session.dumps if d["pid"] == pid and d["process_created"] == stored.get("createTime")), {})
-    started = time.perf_counter()
-    try:
-        case = cases.Case(cases.build_evidence(pid, stored, dump, current_memory_image()))
-    except LookupError as exc:
-        raise ApiError(str(exc), 404)
-    case.settings = settings
-    case.steps["evidence"] = time.perf_counter() - started
-    cases.add(case)
+    if not stored and not psutil.pid_exists(pid):
+        raise ApiError(f"process {pid} is not running and was never recorded", 404)
 
     def events():
+        yield {"type": "status", "text": "Reading the memory of the process"}
+        clock = time.perf_counter()
+        dump, taken = dump_for_triage(pid, stored)
+        dumped = time.perf_counter()
+        yield {"type": "status", "text": "Collecting evidence"}
+        case = cases.Case(cases.build_evidence(pid, stored, dump, current_memory_image()))
+        case.settings = settings
+        case.steps.update({"dump": dumped - clock} if taken else {}, evidence=time.perf_counter() - dumped)
+        cases.add(case)
+        yield {"type": "status", "text": "Agent 1 is thinking"}
         system, user, meta = judge.agent1_prompt(case.evidence)
         for item in stream(settings, system, user, judge.AGENT1_MAX_TOKENS, json_mode=True):
             if isinstance(item, LLMResult):
@@ -380,26 +406,35 @@ def forensics_analyze():
             else:
                 yield {"content": item}
         yield {"type": "result", "case_id": case.id, "agent1": case.agent1,
-               "memory_image": case.evidence["memory_image"], "triage": case.evidence["triage"]}
+               "memory_image": case.evidence["memory_image"], "dump": case.evidence["dump"], "triage": case.evidence["triage"]}
 
     return event_stream(events())
 
 
 @app.route("/api/forensics/run-plugins/stream", methods=["POST"])
 def forensics_run_plugins():
-    """Run the checks that Agent 1 chose for a case, one event per check."""
+    """
+    Run the checks that Agent 1 chose for a case, one event per check.
+
+    With "all" the other SPECTRA checks run after them. The saved case says which ones were added that way.
+    """
     case = open_case()
     if not case.agent1:
         raise ApiError("Agent 1 has not finished for this case.", 409)
 
+    chosen = case.agent1["checks_to_run"]
+    added = [name for name in checks.SPECTRA_CHECKS if name not in chosen] if body().get("all") else []
+    case.agent1["checks_added_by_user"] = added
+
     def events():
-        evidence, image = case.evidence, case.evidence["memory_image"]
+        evidence, image, dump = case.evidence, case.evidence["memory_image"], case.evidence["dump"]
         started = time.perf_counter()
         evidence["checks"] = {}
-        for name in case.agent1["checks_to_run"]:
+        for name in chosen + added:
             yield {"type": "plugin-start", "plugin": name}
             record = checks.run_check(name, evidence["process"]["pid"], image["path"] if image["usable"] else "",
-                                      image["problem"], allow_live=evidence["process_running"])
+                                      image["problem"], allow_live=evidence["process_running"], dump=dump.get("path", ""),
+                                      dump_problem=dump.get("error", ""), process_name=evidence["process"].get("name", ""))
             evidence["checks"][name] = record
             yield {"type": "plugin-complete", "plugin": name, "record": record}
         case.steps["checks"] = time.perf_counter() - started

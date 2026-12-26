@@ -10,11 +10,14 @@ import json
 import logging
 import os
 import platform
+import queue
 import subprocess
 import sys
+import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import psutil
 
@@ -41,35 +44,64 @@ logger = logging.getLogger(__name__)
 _SIGNATURE_SCRIPT = (
     "[Console]::OutputEncoding = [Text.Encoding]::UTF8;"
     "$paths = [Console]::In.ReadToEnd() | ConvertFrom-Json;"
-    "$out = foreach ($p in $paths) { $s = Get-AuthenticodeSignature -LiteralPath $p;"
-    " @{ path = $p; status = [string]$s.Status; signer = [string]$s.SignerCertificate.Subject } };"
-    "ConvertTo-Json -Compress -InputObject @($out)")
+    "foreach ($p in $paths) { $s = Get-AuthenticodeSignature -LiteralPath $p;"
+    " $line = ConvertTo-Json -Compress -InputObject @{ path = $p; status = [string]$s.Status; signer = [string]$s.SignerCertificate.Subject };"
+    " [Console]::Out.WriteLine($line); [Console]::Out.Flush() }")
+_SIGNATURE_NAMES = {"Valid": "Signed", "NotSigned": "Unsigned", "": "Unknown"}
+SIGNATURE_WAIT_S = 60  # for one file. The first one also waits for PowerShell to start.
+
+
+def iter_signatures(paths: List[str]) -> Iterator[Tuple[str, Dict[str, str]]]:
+    """
+    Authenticode status of each file as soon as it is known: Signed, Unsigned, Invalid (and why), or Unknown.
+
+    A file that is missing from the result could not be checked. One slow file does not cost the others their result.
+    """
+    files = [path for path in paths if path and os.path.exists(path)]
+    if os.name != "nt" or not files:
+        return
+    # A PowerShell 7 parent passes on its module folder, and then Windows PowerShell cannot load Get-AuthenticodeSignature.
+    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+    with tempfile.TemporaryFile() as given, tempfile.TemporaryFile() as problems:
+        # The paths go in as data on standard input, never into the script.
+        given.write(json.dumps(files).encode("ascii"))
+        given.seek(0)
+        try:
+            shell = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SIGNATURE_SCRIPT],
+                                     stdin=given, stdout=subprocess.PIPE, stderr=problems, env=env,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError as exc:
+            logger.warning("Signatures could not be read: %s", exc)
+            return
+        lines: "queue.Queue[bytes]" = queue.Queue()
+
+        def forward() -> None:
+            for line in shell.stdout:
+                lines.put(line)
+            lines.put(b"")
+
+        threading.Thread(target=forward, daemon=True).start()
+        try:
+            while line := lines.get(timeout=SIGNATURE_WAIT_S):
+                try:
+                    item = json.loads(line.decode("utf-8-sig", errors="replace"))
+                    path, status = item["path"], str(item.get("status") or "")
+                except (ValueError, TypeError, KeyError):
+                    continue
+                yield path, {"status": _SIGNATURE_NAMES.get(status, f"Invalid ({status})"), "signer": str(item.get("signer") or "")}
+        except queue.Empty:
+            logger.warning("A signature check did not answer in %s s and was stopped", SIGNATURE_WAIT_S)
+        finally:
+            shell.kill()
+            shell.wait()
+            problems.seek(0)
+            said = problems.read().decode("utf-8", errors="replace").strip()
+            if said:
+                logger.warning("PowerShell said while reading signatures: %s", said[-500:])
 
 
 def signatures(paths: List[str]) -> Dict[str, Dict[str, str]]:
-    """Authenticode status per file: Signed, Unsigned, Invalid (and why), or Unknown."""
-    out = {path: {"status": "Unknown", "signer": ""} for path in paths}
-    files = [path for path in paths if path and os.path.exists(path)]
-    if os.name != "nt" or not files:
-        return out
-    # A PowerShell 7 parent passes on its module folder, and then Windows PowerShell cannot load Get-AuthenticodeSignature.
-    env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
-    try:
-        # The paths go in as data on standard input, never into the script.
-        done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SIGNATURE_SCRIPT],
-                              input=json.dumps(files).encode("ascii"), capture_output=True, env=env,
-                              timeout=30 + 2 * len(files), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        found = json.loads(done.stdout.decode("utf-8-sig", errors="replace"))
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        logger.warning("Signatures could not be read: %s", exc)
-        return out
-    if done.stderr.strip():
-        logger.warning("PowerShell said while reading signatures: %s", done.stderr.decode("utf-8", errors="replace")[-500:])
-    names = {"Valid": "Signed", "NotSigned": "Unsigned", "": "Unknown"}
-    for item in found:
-        status = str(item.get("status") or "")
-        out[item["path"]] = {"status": names.get(status, f"Invalid ({status})"), "signer": str(item.get("signer") or "")}
-    return out
+    return {**{path: {"status": "Unknown", "signer": ""} for path in paths}, **dict(iter_signatures(paths))}
 
 
 def signature(path: str) -> Dict[str, str]:
@@ -152,11 +184,14 @@ def image_problem(image: Optional[Dict[str, Any]], create_time_epoch: Optional[f
 
 def run_checks(pid: int, image: Optional[Dict[str, Any]] = None, create_time_epoch: Optional[float] = None,
                names: Optional[List[str]] = None, allow_live: bool = True,
-               timeout: int = checks_module.VOL_TIMEOUT_S) -> Dict[str, Dict[str, Any]]:
+               timeout: int = checks_module.VOL_TIMEOUT_S, dump: Optional[Dict[str, Any]] = None,
+               process_name: str = "") -> Dict[str, Dict[str, Any]]:
     problem = image_problem(image, create_time_epoch)
     path = "" if problem else image["path"]
     wanted = names or checks_module.available_checks(bool(path))
-    return {name: checks_module.run_check(name, pid, path, problem, allow_live, timeout) for name in wanted}
+    dump = dump or {}
+    return {name: checks_module.run_check(name, pid, path, problem, allow_live, timeout, dump.get("path") or "",
+                                          dump.get("error") or "", process_name) for name in wanted}
 
 
 def _version(module: str) -> str:

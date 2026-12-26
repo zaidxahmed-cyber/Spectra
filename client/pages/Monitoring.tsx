@@ -122,6 +122,7 @@ export default function Monitoring() {
                       <td style={{ ...tdStyle, color: "#e2f4ff", fontWeight: 600, letterSpacing: "0.04em" }} title={p.commandLine}>
                         {p.name}
                         {p.status === "exited" && <span style={{ color: "#94a3b8", fontWeight: 400 }}> (ended)</span>}
+                        {p.isSpectra && <span title="Part of SPECTRA itself, so it is not scored" style={{ marginLeft: 6, fontSize: 10, color: "#94a3b8", border: "1px solid rgba(148,163,184,0.4)", borderRadius: 4, padding: "1px 4px" }}>SPECTRA</span>}
                         {p.isNewProcess && p.status === "running" && <span style={{ marginLeft: 6, fontSize: 10, color: "#22d3ee", border: "1px solid rgba(6,182,212,0.4)", borderRadius: 4, padding: "1px 4px" }}>NEW</span>}
                       </td>
                       <td style={{ ...tdStyle, whiteSpace: "nowrap" }} title={p.triggeredCriteria.join(", ") || "No criterion is met"}>
