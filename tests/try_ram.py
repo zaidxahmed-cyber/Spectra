@@ -23,7 +23,15 @@ def main() -> int:
         print(f"Captured {info['size'] / 2 ** 30:.1f} GB with {info['tool']} in {info['duration_s']} s. {info['message']}")
         done = subprocess.run([*checks.volatility_command(), "-vvvvv", "-f", str(image), "windows.info.Info"], capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=900)
-        print(done.stdout or "\n".join(line[:300] for line in done.stderr.splitlines()[-120:]))
+        print(done.stdout[:1500], "\n".join(line[:300] for line in done.stderr.splitlines() if "volatility3.plugins" not in line)[-14000:])
+        from server import pmem
+        cr3, base = 0x7D5000, 0xFFFFF80046A00000
+        with open(image, "rb") as raw:
+            def page(at):
+                raw.seek(at)
+                return raw.read(4096)
+            table = page(cr3)
+            print("tables", sum(b != 0 for b in table), [(i, hex(int.from_bytes(table[8*i:8*i+8], "little"))) for i in range(512) if table[8*i] & 1])
         failed = []
         for name in [*checks.SPECTRA_CHECKS, *checks.VOLATILITY_CHECKS]:
             record = checks.run_check(name, target.pid, str(image), allow_live=False, timeout=900)
