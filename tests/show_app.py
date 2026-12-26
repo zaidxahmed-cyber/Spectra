@@ -68,7 +68,7 @@ class Show:
         self.page.get_by_text(f"PID {pid}", exact=True).first.click()
         self.page.wait_for_timeout(800)
         self.page.get_by_role("button", name="Take Dump").click()
-        self.page.get_by_role("button", name="Capturing").wait_for(timeout=5000)
+        self.page.wait_for_timeout(700)
         self.page.get_by_role("button", name="Take Dump").wait_for(timeout=120000)
         self.page.wait_for_timeout(1500)
         self.picture(f"{name}_1_dump")
@@ -136,7 +136,8 @@ def main() -> int:
             started = time.time()
             with sync_playwright() as play:
                 browser = play.chromium.connect_over_cdp("http://127.0.0.1:9222")
-                page = wait_for(lambda: next((p for c in browser.contexts for p in c.pages if URL in p.url), None), 30, "the page")
+                page = browser.contexts[0].pages[0]
+                page.wait_for_url(URL + "/**", timeout=30000)
                 show = Show(page, out, started)
                 try:
                     walk(show, model, {"notepad": notepad.pid, "powershell": shell.pid, "altered_ping": altered.pid})
