@@ -11,9 +11,10 @@ import ctypes
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, BinaryIO, Callable, Dict, List, Optional
 
 import psutil
 
@@ -119,7 +120,7 @@ def tool_label(tool: Path) -> str:
     return "WinPmem" if tool.name.lower().startswith("winpmem") else "Magnet RAM Capture"
 
 
-def _start(tool: Path, image: Path) -> subprocess.Popen:
+def _start(tool: Path, image: Path, log: BinaryIO) -> subprocess.Popen:
     arguments = [str(image)] if tool_label(tool) == "WinPmem" else ["/accepteula", "/silent", "/go", str(image)]
     if is_admin():
         command, env = [str(tool)] + arguments, None
@@ -129,7 +130,7 @@ def _start(tool: Path, image: Path) -> subprocess.Popen:
         command = ["powershell", "-NoProfile", "-Command",
                    "$p = Start-Process -FilePath $env:SPECTRA_TOOL -ArgumentList $env:SPECTRA_ARGS "
                    "-Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"]
-    return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, creationflags=_NO_WINDOW)
+    return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, creationflags=_NO_WINDOW)
 
 
 def check_ram_capture(folder: Path) -> Path:
@@ -154,13 +155,16 @@ def capture_ram(image: Path, progress: Callable[[int], None] = lambda written: N
     tool = check_ram_capture(image.parent)
     info: Dict[str, Any] = {"path": str(image), "tool": tool.name, "started_at": now_iso(), "started_at_epoch": time.time()}
     clock = time.perf_counter()
-    running = _start(tool, image)
-    while running.poll() is None:
-        if time.perf_counter() - clock > RAM_TIMEOUT_S:
-            running.kill()
-            raise AcquisitionError("The RAM capture did not finish in one hour and was stopped.")
-        time.sleep(1)
-        progress(image.stat().st_size if image.exists() else 0)
+    with tempfile.TemporaryFile() as log:
+        running = _start(tool, image, log)
+        while running.poll() is None:
+            if time.perf_counter() - clock > RAM_TIMEOUT_S:
+                running.kill()
+                raise AcquisitionError("The RAM capture did not finish in one hour and was stopped.")
+            time.sleep(1)
+            progress(image.stat().st_size if image.exists() else 0)
+        log.seek(0)
+        said = " ".join(log.read().decode("utf-8", errors="replace").split())[-600:]
     info.update(finished_at=now_iso(), duration_s=round(time.perf_counter() - clock, 1), exit_code=running.returncode)
     # WinPmem can return 1 after a complete capture, so the size decides.
     size = image.stat().st_size if image.exists() else 0
@@ -168,5 +172,5 @@ def capture_ram(image: Path, progress: Callable[[int], None] = lambda written: N
         image.unlink(missing_ok=True)
         raise AcquisitionError(f"{tool_label(tool)} wrote {size / 1024 ** 2:.0f} MB, which is not a complete image (exit code "
                                f"{running.returncode}). Allow the administrator prompt, or start SPECTRA as administrator. "
-                               "Antivirus can also block the driver.")
+                               "Antivirus can also block the driver." + (f" The tool said: {said}" if said else ""))
     return {**info, "size": size}
