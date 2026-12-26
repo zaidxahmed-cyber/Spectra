@@ -1,4 +1,4 @@
-"""Start the built spectra.exe, check its window and server, and dump one harmless process.
+"""Start spectra.exe or START.bat, check the window and server, and dump one harmless process.
 
     python tests/try_exe.py dist/spectra.exe window.png
 """
@@ -34,23 +34,24 @@ def screenshot(path):
 
 def main() -> int:
     exe, picture = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-    plugins = subprocess.run([str(exe), "--vol", "-h"], capture_output=True, text=True, errors="replace", timeout=300).stdout
-    assert "windows.pslist" in plugins, "spectra.exe --vol does not run Volatility"
-    print("Volatility runs inside the exe")
+    if exe.suffix == ".exe":
+        plugins = subprocess.run([str(exe), "--vol", "-h"], capture_output=True, text=True, errors="replace", timeout=300).stdout
+        assert "windows.pslist" in plugins, "spectra.exe --vol does not run Volatility"
+        print("Volatility runs inside the exe")
 
     data = tempfile.mkdtemp()
-    app = subprocess.Popen([str(exe)], env={**os.environ, "SPECTRA_DATA": data})
+    app = subprocess.Popen([str(exe)], stdin=subprocess.DEVNULL, env={**os.environ, "SPECTRA_DATA": data})
     target = subprocess.Popen(["powershell", "-NoProfile", "-Command", "Start-Sleep 300"])
     try:
-        for _ in range(120):
-            assert app.poll() is None, f"spectra.exe ended with code {app.returncode}"
+        for _ in range(600):  # START.bat installs everything first
+            assert app.poll() is None, f"{exe.name} ended with code {app.returncode}"
             try:
                 call("/api/health")
                 break
             except OSError:
                 time.sleep(1)
         else:
-            raise SystemExit("The server in spectra.exe did not start")
+            raise SystemExit("The server did not start")
         time.sleep(20)
         screenshot(picture)
         # The page itself starts the scan, so this also shows that the window has loaded.
@@ -64,7 +65,7 @@ def main() -> int:
     finally:
         target.kill()
         subprocess.run(["taskkill", "/PID", str(app.pid), "/T", "/F"], capture_output=True)
-    print("spectra.exe works")
+    print(f"{exe.name} works")
     return 0
 
 

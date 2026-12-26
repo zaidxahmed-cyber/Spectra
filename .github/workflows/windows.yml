@@ -34,6 +34,11 @@ jobs:
         run: python -m PyInstaller spectra.spec --clean --noconfirm
       - name: Start spectra.exe and use it
         run: python tests/try_exe.py dist/spectra.exe window.png
+      - name: Unpack the release zip and use START.bat
+        run: |
+          python tools/make_release.py release.zip
+          Expand-Archive release.zip "$env:RUNNER_TEMP/a folder"
+          python tests/try_exe.py "$env:RUNNER_TEMP/a folder/Spectra/START.bat" window-start-bat.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:
