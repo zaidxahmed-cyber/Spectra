@@ -135,7 +135,7 @@ Volatility cannot read ProcDump files. It needs a full image, captured while the
 - Windows 10 or 11 (64-bit)
 - Python 3.12 from https://www.python.org/downloads/ (keep the `py` launcher ticked)
 - Node.js 20.19 or newer from https://nodejs.org, only for a git clone. The release zip holds the built pages
-- For RAM images: `winpmem_mini_x64.exe` from https://github.com/Velocidex/WinPmem/releases, saved in `tools/`. **It is not included.** ProcDump is
+- Administrator rights for RAM images. WinPmem and ProcDump are included
 - An OpenAI or Anthropic API key, or a local model server
 
 ## Installation

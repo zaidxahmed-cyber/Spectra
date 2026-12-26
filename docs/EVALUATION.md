@@ -8,7 +8,7 @@ The work is split so the VM needs no internet. The VM records evidence. A normal
 
 ## 1. Prepare
 
-On both machines, clone the repository with git or unpack the release zip. Do not use GitHub's own "Download ZIP", because it records no code version. Put `winpmem_mini_x64.exe` in `tools/`. Then:
+On both machines, clone the repository with git or unpack the release zip. Do not use GitHub's own "Download ZIP", because it records no code version. Then:
 
 ```
 pip install -r requirements.txt
