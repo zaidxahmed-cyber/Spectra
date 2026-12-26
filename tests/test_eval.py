@@ -88,3 +88,17 @@ def test_statistics():
 def test_proposed_benign_rows_are_usable():
     rows = spectra_eval.read_manifest(spectra_eval.ROOT / "eval" / "benign_candidates.csv")
     assert len(rows) == 38 and all(r["launch_command"] and not spectra_eval.giveaways(r) for r in rows.values())
+
+
+def test_code_version_of_a_downloaded_folder(monkeypatch, tmp_path):
+    """Without git, VERSION.json says which commit the folder is, and a changed file is noticed."""
+    from server.pipeline import evidence
+    monkeypatch.setattr(evidence, "__file__", str(tmp_path / "server" / "pipeline" / "evidence.py"))
+    (tmp_path / "server" / "pipeline").mkdir(parents=True)
+    source = tmp_path / "server" / "pipeline" / "evidence.py"
+    source.write_text("a")
+    assert evidence.code_version()["commit"] == "unknown"
+    (tmp_path / "VERSION.json").write_text(json.dumps({"commit": "abc", "files": {"server/pipeline/evidence.py": evidence.sha256_file(str(source))}}))
+    assert evidence.code_version() == {"commit": "abc", "uncommitted_changes": False}
+    source.write_text("b")
+    assert evidence.code_version()["uncommitted_changes"] is True

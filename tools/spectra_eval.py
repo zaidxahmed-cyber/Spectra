@@ -30,7 +30,8 @@ sys.path.insert(0, str(ROOT))
 
 import psutil  # noqa: E402
 
-from server.pipeline import baselines, checks, evidence as ev, judge, stats, triage  # noqa: E402
+from server import acquisition, config as app_config  # noqa: E402
+from server.pipeline import baselines, checks, evidence as ev, features, judge, stats, triage  # noqa: E402
 from server.pipeline.labels import LABELS, NO_VERDICT  # noqa: E402
 
 LLM_CONFIGS = ("agent2_only", "full")
@@ -42,6 +43,7 @@ MANIFEST_COLUMNS = ("sample_id", "label", "category", "launch_command", "working
                     "file_type", "fileless_mechanism", "source", "notes")
 GIVEAWAY_WORDS = ("malware", "malicious", "virus", "trojan", "sample", "benign", "infected", "payload", "simulator")
 POLL_S = 0.1
+PLUGIN_TIMEOUT_S = 1800
 
 
 def fail(message: str) -> None:
@@ -153,33 +155,12 @@ class Watcher:
         return min(alive, key=lambda e: (-e["max_score"], e["first_seen_s"]))["pid"] if alive else None
 
 
-def capture_ram(folder: Path) -> Dict[str, Any]:
-    tool = ROOT / "server" / "winpmem_mini_x64.exe"
-    image = folder / "memory.raw"
-    info: Dict[str, Any] = {"path": str(image), "tool": tool.name, "started_at": ev.now_iso(), "started_at_epoch": time.time()}
-    started = time.perf_counter()
-    done = subprocess.run([str(tool), str(image)], capture_output=True, text=True, errors="replace")
-    info.update(finished_at=ev.now_iso(), duration_s=round(time.perf_counter() - started, 1), exit_code=done.returncode)
-    # WinPmem can return 1 after a complete capture, so the size decides.
-    wanted = psutil.virtual_memory().total * 0.9
-    if not image.exists() or image.stat().st_size < wanted:
-        info["error"] = f"image is missing or too small. Run as administrator. {(done.stdout + done.stderr)[-300:]}"
-        info["path"] = ""
-    else:
-        info["size"] = image.stat().st_size
-    return info
-
-
-def dump_process(pid: int, folder: Path) -> Dict[str, Any]:
-    path = folder / "process.dmp"
-    tool = ROOT / "tools" / "procdump.exe"
+def attempt(step, *args) -> Dict[str, Any]:
+    """Run a capture step. A failure is recorded in the evidence, it does not end the run."""
     try:
-        subprocess.run([str(tool), "-accepteula", "-ma", str(pid), str(path)], capture_output=True, timeout=180)
-    except (OSError, subprocess.SubprocessError) as exc:
-        return {"error": f"ProcDump failed: {exc}"}
-    if not path.exists() or not path.stat().st_size:
-        return {"error": "ProcDump wrote no file"}
-    return {"path": str(path), "size": path.stat().st_size, "sha256": ev.sha256_file(str(path)), "method": "ProcDump -ma"}
+        return step(*args)
+    except acquisition.AcquisitionError as exc:
+        return {"path": "", "error": str(exc)}
 
 
 def cmd_collect(args) -> int:
@@ -253,14 +234,14 @@ def cmd_collect(args) -> int:
             timeline["live_evidence_s"] = round(time.perf_counter() - step, 3)
             if not args.no_dump:
                 step = time.perf_counter()
-                document["dump"] = dump_process(target, folder)
+                document["dump"] = attempt(acquisition.dump_process, target, folder / "process.dmp")
                 timeline["process_dump_s"] = round(time.perf_counter() - step, 3)
             if args.memory_image:
-                document["memory_image"] = {**capture_ram(folder), "usable": False,
+                document["memory_image"] = {**attempt(acquisition.capture_ram, folder / "memory.raw"), "usable": False,
                                             "problem": "not analysed yet, run the memory step"}
             if document.get("dump", {}).get("path"):
                 step = time.perf_counter()
-                document["dump"]["features"] = ev.dump_features(document["dump"]["path"], process)
+                document["dump"]["features"] = features.dump_features(document["dump"]["path"], process)
                 timeline["dump_features_s"] = round(time.perf_counter() - step, 3)
         except psutil.NoSuchProcess:
             document["outcome"] = "target_exited"
@@ -295,7 +276,8 @@ def cmd_memory(args) -> int:
             bad += 1
             continue
         print(f"{folder.name}: running {len(checks.available_checks(True))} plugins")
-        found = ev.run_checks(document["process"]["pid"], image, document["process"].get("create_time_epoch"), allow_live=False)
+        found = ev.run_checks(document["process"]["pid"], image, document["process"].get("create_time_epoch"),
+                              allow_live=False, timeout=PLUGIN_TIMEOUT_S)
         errors = {n: c["error"] for n, c in found.items() if c["status"] != "ok"}
         if len(errors) == len(found):
             print(f"  nothing worked: {next(iter(errors.values()))[-300:]}")
@@ -672,7 +654,7 @@ def cmd_doctor(args) -> int:
 
     env = ev.environment()
     print(f"{env['os']} {env['os_version']}, {env['cpu_count']} CPUs, {env['ram_gb']} GB RAM, code {env['code']['commit'][:10]}")
-    line(env["code"]["commit"] != "unknown", "code version is recorded", "Use a git clone, not a zip")
+    line(env["code"]["commit"] != "unknown", "code version is recorded", "Use a git clone or the folder with VERSION.json")
     line(not env["code"]["uncommitted_changes"], "no uncommitted code changes", "Commit them, or results cannot be tied to a version")
     line(env["packages"]["yara-python"] != "not installed", "YARA for the rule baselines", "pip install yara-python")
     line(bool(checks.volatility_command()), "Volatility 3", "pip install volatility3")
@@ -681,10 +663,9 @@ def cmd_doctor(args) -> int:
         for info in checks.SPECTRA_CHECKS.values():
             line(info["plugin"] in shown, f"Volatility plugin {info['plugin']}")
     if os.name == "nt":
-        import ctypes
-        line((ROOT / "tools" / "procdump.exe").exists(), "ProcDump")
-        line((ROOT / "server" / "winpmem_mini_x64.exe").exists(), "WinPmem")
-        line(ctypes.windll.shell32.IsUserAnAdmin() != 0, "running as administrator, needed for RAM images", "Open the terminal as administrator")
+        line(Path(app_config.PROCDUMP_PATH).exists(), "ProcDump")
+        line(acquisition.ram_tool() is not None, "RAM capture tool")
+        line(acquisition.is_admin(), "running as administrator, needed for RAM images", "Open the terminal as administrator")
     else:
         print("[info] not Windows: collect cannot be used here. judge, memory and report can.")
     print(f"[info] OPENAI_API_KEY {'is' if os.getenv('OPENAI_API_KEY') else 'is not'} set. It is only needed for judge.")

@@ -27,6 +27,7 @@ Return ONLY one JSON object with this shape:
   "case_summary": "2-4 sentences",
   "preliminary_assessment": "LIKELY BENIGN | SUSPICIOUS | POTENTIALLY MALICIOUS | INCONCLUSIVE",
   "confidence": "HIGH | MEDIUM | LOW",
+  "risk_score": 0,
   "observed_facts": ["string"],
   "suspicious_indicators": [
     {{"indicator": "string", "evidence": "string", "why_it_matters": "string", "confidence": "HIGH | MEDIUM | LOW"}}
@@ -39,6 +40,7 @@ Return ONLY one JSON object with this shape:
 }}
 
 RULES
+"risk_score" is a whole number from 0 (surely harmless) to 100 (surely malicious) and must fit the rest of your answer.
 1. Use only what is in the evidence. Never invent evidence.
 2. "recommended_plugins" may only hold ids from "available_checks". Choose the checks that could change the outcome for this process, most useful first. Do not list every check by habit.
 3. Start an interpretation inside a string with [INFERENCE].
@@ -61,6 +63,7 @@ Return ONLY one JSON object with this shape:
 {{
   "verdict": "MALICIOUS | SUSPICIOUS | INCONCLUSIVE | BENIGN",
   "confidence": "HIGH | MEDIUM | LOW",
+  "risk_score": 0,
   "verdict_summary": "2-4 sentences",
   "decision_factors": [
     {{"factor": "string", "detail": "string", "evidence_type": "FACT | INFERENCE | UNKNOWN", "supporting_check": "check id or process_metadata", "severity": "HIGH | MEDIUM | LOW"}}
@@ -77,6 +80,7 @@ Return ONLY one JSON object with this shape:
 }}
 
 RULES
+"risk_score" is a whole number from 0 (surely harmless) to 100 (surely malicious) and must fit the rest of your answer.
 1. Use only what is in the evidence. Never invent evidence.
 2. Label every claim: FACT is stated in the evidence, INFERENCE follows from it, UNKNOWN could not be checked.
 3. The first agent's report is an opinion, not evidence. Check it against the evidence.

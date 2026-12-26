@@ -3,7 +3,7 @@ import { Input } from '@/components/ui/input';
 import { LLMConfig, llmAPI } from '@/lib/api';
 
 const inputClass = '!bg-[rgba(4,12,28,0.8)] !border-[rgba(6,182,212,0.18)] !text-slate-200 !text-xs !rounded-lg';
-const MODEL_HINT: Record<string, string> = { openai: 'gpt-4o-mini', anthropic: 'claude-sonnet-4-6', local: 'llama3.1:8b' };
+const MODEL_HINT: Record<string, string> = { openai: 'gpt-4o-mini', anthropic: 'claude-haiku-5-5', local: 'llama3.1:8b' };
 
 /** Chooses the model both agents use, and says whether evidence leaves this computer. */
 export default function ModelSettings() {
@@ -35,6 +35,16 @@ export default function ModelSettings() {
     }
   };
 
+  const removeKey = async () => {
+    try {
+      const config = await llmAPI.deleteKey(provider);
+      show(config);
+      setMessage(config.saved_keys.includes(provider) ? 'The key is in the .env file. Remove it there.' : 'Key deleted');
+    } catch (e: any) {
+      setMessage(e.message);
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <select aria-label="Model provider" value={provider}
@@ -54,6 +64,11 @@ export default function ModelSettings() {
       <button onClick={save} style={{ padding: '7px 10px', fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#22d3ee', background: 'rgba(6,182,212,0.12)', border: '1px solid rgba(6,182,212,0.4)', borderRadius: 8, cursor: 'pointer' }}>
         Save model
       </button>
+      {saved?.saved_keys.includes(provider) && (
+        <button onClick={removeKey} style={{ fontSize: 11, color: '#94a3b8', textDecoration: 'underline', textAlign: 'left', cursor: 'pointer' }}>
+          Delete the saved {provider} key
+        </button>
+      )}
       <div role="status" style={{ fontSize: 11, lineHeight: 1.5, color: '#94a3b8' }}>
         {message && <div>{message}</div>}
         {saved && !saved.ready && <div style={{ color: '#fbbf24' }}>{saved.problem}</div>}

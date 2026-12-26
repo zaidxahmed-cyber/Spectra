@@ -30,6 +30,7 @@ class Case:
         self.agent1: Dict[str, Any] = {}
         self.agent2: Dict[str, Any] = {}
         self.settings: Any = None
+        self.saved_to: Optional[Path] = None
         self.steps: Dict[str, float] = {}
 
     def latency(self) -> Dict[str, Any]:

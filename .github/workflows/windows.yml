@@ -1,0 +1,47 @@
+name: Windows
+
+on:
+  push:
+  pull_request:
+    types: [opened, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: python -m pip install -r requirements.txt
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: python -m pytest tests -v
+      - name: Build spectra.exe
+        run: python -m PyInstaller spectra.spec --clean --noconfirm
+      - name: Start spectra.exe and use it
+        run: python tests/try_exe.py dist/spectra.exe window.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window
+          path: window*.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spectra-exe
+          path: dist/spectra.exe
+          retention-days: 14

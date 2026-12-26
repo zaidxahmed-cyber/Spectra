@@ -1,9 +1,12 @@
 import json
+import os
+import sys
+import time
 
 import pytest
 
 from server.agents.client import LLMError, complete, resolve_settings
-from server.pipeline import injection, judge
+from server.pipeline import checks, injection, judge
 from server.pipeline.redaction import redact
 
 
@@ -96,3 +99,26 @@ def test_cloud_model_needs_a_key(model):
     with pytest.raises(LLMError):
         resolve_settings(provider="openai")
     assert resolve_settings(api_key="k").model == "gpt-4o-mini"
+
+
+def test_memory_bytes_stay_here():
+    """NFR-SEC-3: content of memory is never sent, addresses and protections are."""
+    record = {"check": "x", "status": "ok", "findings": [
+        {"Start VPN": 4096, "Protection": "PAGE_EXECUTE_READWRITE", "Hexdump": "4d 5a", "Disasm": "dec ebp"},
+        {"severity": "HIGH", "detail": "0x1000-0x1fff first bytes 4d5a9000"}]}
+    found = checks.for_model(record)["findings"]
+    assert found == [{"severity": "HIGH", "detail": "0x1000-0x1fff"}, {"Start VPN": 4096, "Protection": "PAGE_EXECUTE_READWRITE"}]
+
+
+def test_timeout_falls_back_to_the_live_system(monkeypatch, tmp_path):
+    """FR-2.4 and TC-004: a plugin that hangs is stopped, and the record says that the live system was read."""
+    monkeypatch.setattr(checks, "volatility_command", lambda: [sys.executable, "-c", "import time; time.sleep(60)"])
+    started = time.time()
+    record = checks.run_check("spectra_execpath", os.getpid(), str(tmp_path / "memory.raw"), timeout=1)
+    assert time.time() - started < 6 and checks.VOL_TIMEOUT_S == 30
+    assert record["status"] == "ok" and record["source"] == "live_host" and "1 s" in record["fallback_reason"]
+
+
+@pytest.mark.parametrize("value, expected", [(55, 55), (55.4, 55), (0, 0), (101, None), (-1, None), ("55", None), (True, None), (None, None)])
+def test_risk_score(value, expected):
+    assert judge.risk_score({"risk_score": value}) == expected

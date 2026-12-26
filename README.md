@@ -31,23 +31,23 @@ A Windows desktop application for triage of possible fileless malware. SPECTRA r
 6. **Agent 2** answers `MALICIOUS`, `SUSPICIOUS`, `INCONCLUSIVE` or `BENIGN`, with evidence and MITRE ATT&CK techniques.
 7. The whole case is saved as JSON: evidence, both replies, the model that answered, tokens, cost and time per step.
 
-Read [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for what is sent to the model and what SPECTRA cannot see, and [docs/EVALUATION.md](docs/EVALUATION.md) for how to measure it.
+Read [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for what is sent to the model and what SPECTRA cannot see, and [docs/EVALUATION.md](docs/EVALUATION.md) for how to measure it, and [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for the state of each requirement in the FYP report.
 
 ## Live Demo Features
 
 | Feature | Description |
 |---------|-------------|
-| Process Monitoring | Live table of every running process (PID, PPID, owner, path, CPU, memory) refreshed every 60 seconds |
-| Memory Dump Capture | Searchable typeahead — pick any process and capture a full memory dump with one click via ProcDump64 |
+| Process Monitoring | Live table of every running process (PID, PPID, owner, path, CPU, memory) with risk score, risk band and signature. Updated every 3 seconds. Start and stop at any time |
+| Memory Dump Capture | Searchable typeahead — pick any process and dump it with one click. Tries ProcDump, then `MiniDumpWriteDump`, then `comsvcs.dll` |
 | DFIR Agent | Agent 1's assessment, the checks it chose, and the output of each check with its source |
-| Verdict Engine | Verdict, confidence, IOC list, ATT&CK techniques, attack stage, model, cost and timing, saved as JSON |
+| Verdict Engine | Verdict, risk score, confidence, IOC list, ATT&CK techniques, attack stage, model, cost and timing. Saved as JSON, exported as an HTML report |
 | Model choice | OpenAI, Anthropic, or a local model through Ollama or another OpenAI-compatible server |
 
 ## Tech Stack
 
 **Desktop Shell**
 
-- pywebview 4.x (Chromium WebView2)
+- pywebview 6 (Chromium WebView2)
 - PyInstaller 6 (single-exe bundle)
 
 **Backend**
@@ -56,7 +56,7 @@ Read [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for what is sent to the model 
 - Flask 3 + Flask-SocketIO
 - Volatility3 2.26 with custom plugins
 - ProcDump64, psutil, WMI
-- YARA 4.5, pefile, capstone
+- YARA 4.5, pefile, capstone (evaluation baselines)
 
 **AI Agents**
 
@@ -64,7 +64,7 @@ Read [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for what is sent to the model 
 
 **Frontend**
 
-- React 18 + TypeScript 5 + Vite 5
+- React 18 + TypeScript 5 + Vite 7
 - Tailwind CSS 3 + custom glass theme
 
 ## Folder Structure
@@ -77,14 +77,15 @@ Spectra/
 │   └── global.css                # Glass theme variables
 │
 ├── server/                       # Flask backend
-│   ├── api_server.py             # All REST and SSE endpoints
+│   ├── api_server.py             # All REST, SSE and socket endpoints
+│   ├── monitor.py                # Process list and triage of new processes
+│   ├── acquisition.py            # Process dumps and RAM capture
+│   ├── keystore.py               # API keys, encrypted with Windows DPAPI
+│   ├── case_report.py            # HTML report
 │   ├── config.py                 # Paths, ports, env loading
-│   ├── spectra_engine.py         # Core analysis orchestration
-│   ├── volatility_executor.py    # Volatility3 subprocess wrapper
 │   ├── pipeline/                 # Triage, evidence, checks, prompts, verdict labels, baselines, statistics
-│   ├── mitre_detection.py        # MITRE ATT&CK technique mapper
-│   ├── detection_utils.py        # YARA and pattern matching helpers
-│   └── agents/                   # LLM client (OpenAI, Anthropic, local)
+│   ├── knowledge/                # ATT&CK techniques and attack stages
+│   └── agents/client.py          # LLM client (OpenAI, Anthropic, local)
 │
 ├── custom plugins/               # Custom Volatility3 plugins
 │   ├── spectra_rules.py          # Decision rules shared by both ways of running a check
@@ -93,7 +94,8 @@ Spectra/
 │
 ├── tools/spectra_eval.py         # Evaluation runner
 ├── eval/                         # Sample lists
-├── docs/                         # Evaluation guide, threat model
+├── tools/make_release.py         # Zip that runs without git
+├── docs/                         # Evaluation guide, threat model, requirements
 ├── tests/                        # Python tests
 │
 ├── Malwares/                     # Demo malware simulators (non-destructive)
@@ -108,7 +110,8 @@ Spectra/
 │
 ├── desktop_app.py                # Entry point: starts Flask, opens pywebview
 ├── spectra.spec                  # PyInstaller spec
-├── BUILD.bat                     # One-click build script
+├── START.bat                     # Installs on the first start, then opens SPECTRA
+├── BUILD.bat                     # Builds spectra.exe
 ├── requirements.txt
 ├── package.json
 └── README.md
@@ -130,44 +133,31 @@ Volatility cannot read ProcDump files. It needs a full image, captured while the
 ## Prerequisites
 
 - Windows 10 or 11 (64-bit)
-- Python 3.12 — https://python.org/downloads
-- Node.js 20 LTS — https://nodejs.org
-- Git — https://git-scm.com
-- Administrator rights for RAM capture (ProcDump and WinPmem are included)
-- Volatility3 — installed via pip (included in `requirements.txt`)
+- Python 3.12 from https://www.python.org/downloads/ (keep the `py` launcher ticked)
+- Node.js 20.19 or newer from https://nodejs.org, only for a git clone. The release zip holds the built pages
+- For RAM images: `winpmem_mini_x64.exe` from https://github.com/Velocidex/WinPmem/releases, saved in `tools/`. **It is not included.** ProcDump is
 - An OpenAI or Anthropic API key, or a local model server
 
 ## Installation
 
-### 1. Clone the repository
+Clone the repository or unpack the zip, then double-click `START.bat`. The first start installs everything into `.venv` and takes a few minutes. Later starts open the window at once.
+
+To dump processes of other users, right-click `START.bat` and choose **Run as administrator**.
+
+By hand it is:
 
 ```bash
-git clone https://github.com/zaidxahmed-cyber/Spectra.git
-cd Spectra
-```
-
-### 2. Create a Python virtual environment
-
-```bash
-python -m venv .venv
+py -3.12 -m venv .venv
 .venv\Scripts\activate
-```
-
-### 3. Install Python dependencies
-
-```bash
 pip install -r requirements.txt
-```
-
-### 4. Install Node dependencies
-
-```bash
 npm install
+npm run build
+python desktop_app.py
 ```
 
-### 5. Choose a model
+### Choose a model
 
-Open the DFIR page and set the provider, model and key there, or copy `.env.example` to `.env` and fill it in. Never commit `.env`.
+Open the DFIR page and set the provider, model and key there, or copy `.env.example` to `.env` and fill it in. Never commit `.env`. A key saved in the app is encrypted with Windows DPAPI, so only your Windows user can read it.
 
 For a local model, install Ollama, pull a model, choose **Local** and enter its name. Evidence then stays on your computer.
 
@@ -175,28 +165,9 @@ Keys: [OpenAI](https://platform.openai.com/api-keys), [Anthropic](https://consol
 
 ## Running the Project
 
-You need two terminals running simultaneously in development mode.
+Double-click `START.bat`, or run `python desktop_app.py`. That starts the server and opens the window.
 
-### Terminal 1 — Start the Backend
-
-```bash
-python desktop_app.py
-```
-
-You should see:
-
-```
-INFO — Flask backend running on http://127.0.0.1:5001
-INFO — pywebview window opened
-```
-
-### Terminal 2 — Frontend (optional, for hot reload)
-
-```bash
-npm run dev
-```
-
-The pywebview window opens automatically. For end users, the standalone `.exe` build below combines both into a single executable.
+To work on the pages, also run `npm run dev` and open http://localhost:8080. It reloads on every change and uses the same server.
 
 ## Building the Standalone Executable
 
@@ -210,25 +181,25 @@ The output is placed in `dist/spectra.exe`. Run it directly — no Python or Nod
 
 ## Usage Guide
 
-### Step 1 — Start SPECTRA
+### Step 1: Start SPECTRA
 
-Launch `python desktop_app.py` in development, or run `dist/spectra.exe` for the standalone build. The main window opens with the Dashboard.
+Run `START.bat` or `dist/spectra.exe`. The Dashboard shows how many processes run, how many are flagged and how many dumps exist. The scan starts by itself.
 
-### Step 2 — Monitor processes
+### Step 2: Watch processes
 
-Click **Monitoring** in the sidebar. SPECTRA lists all running processes. Look for suspicious entries: unusual names, unknown paths, or processes masquerading as system executables.
+Open **Process Monitor**. The highest risk is on top. Hover over a score to see which criteria are met. **Stop Scan** ends all collection until you press **Start Scan**. **Auto-dump suspicious** dumps each process rated suspicious or higher, once per program name.
 
-### Step 3 — Collect a memory dump
+### Step 3: Dump a process
 
-Click **Dumps Collected** in the sidebar. Type the name or PID of your target in the search box, then click **Take Dump**. SPECTRA invokes ProcDump64, stores the `.dmp` file in `SpectraAnalysis/Dumps/`, and adds it to the dump list.
+Open **Memory Dumps**, type a name or PID and click **Take Dump**. The file goes to `SpectraAnalysis/Dumps/` with its size and SHA-256.
 
-### Step 4 — Run the DFIR agent
+### Step 4: Run the DFIR agent
 
-Click **DFIR Agent** and select the process. For real memory checks, click **Capture Memory** first and wait for it to finish. Then click **Run Forensic Triage**.
+Open **DFIR Agent** and select the process. For real memory checks, click **Capture RAM** first, while the process runs, and wait until it finishes. Then click **Run Forensic Triage**.
 
-### Step 5 — Read the verdict
+### Step 5: Read the verdict
 
-Click **Open Verdict Agent**. The page shows the verdict, how it was made, and where the JSON was saved (`SpectraAnalysis/Results/`).
+Click **Open Verdict Agent**. The page shows the verdict, the risk score and how it was made. **Export report** writes an HTML report next to the JSON in `SpectraAnalysis/Results/`.
 
 ## Tests
 
@@ -264,8 +235,8 @@ Simulates a process hollowing carrier masquerading as `svchost.exe`:
 ### End-to-end test
 
 1. Run either simulator from the `Malwares/` folder
-2. Open SPECTRA and go to **Monitoring** to find the process
-3. Dump it from the **Dumps Collected** page
+2. Open SPECTRA and go to **Process Monitor** to find the process
+3. Dump it from the **Memory Dumps** page
 4. Run **DFIR Agent** and then **Verdict Agent** on the dump
 5. Read the verdict. The model decides it, so it can differ between runs. The memory regions are only visible with a full RAM image
 
@@ -279,6 +250,8 @@ Simulates a process hollowing carrier masquerading as `svchost.exe`:
 | `SPECTRA_LLM_BASE_URL` | No | Address of a local server |
 | `SPECTRA_SYMBOLS`, `SPECTRA_VOL_OFFLINE=1` | No | Volatility symbol folder, and no downloads |
 | `API_PORT` | No (default: `5001`) | Port for the Flask backend |
+| `SPECTRA_VOL_TIMEOUT` | No (default: `30`) | Seconds before a plugin is stopped and the live check runs |
+| `SPECTRA_DATA` | No | Another folder for dumps, images and results |
 | `VOL3_PATH` | No | Another Volatility 3 command |
 | `PROCDUMP_PATH` | No (default: `tools/procdump.exe`) | Path to ProcDump |
 

@@ -7,6 +7,7 @@ export interface VerdictResult {
   saved_to: string;
   error: string;
   decision: { raw_label: RawLabel; model_text: string; lenient: string; strict: string };
+  risk_score: number | null;
   verdict: Record<string, any>;
   attack_stage: { stage: string; derived_from: any[] };
   llm: {
@@ -21,6 +22,20 @@ export interface VerdictResult {
   latency: { steps_s: Record<string, number>; pipeline_s: number; definition: string };
   redacted: Record<string, number>;
   instruction_like_text: any[];
+}
+
+/** The result of one check, as server/pipeline/checks.py returns it. */
+export interface CheckRecord {
+  status: 'ok' | 'failed' | 'not_run';
+  title?: string;
+  source?: string | null;
+  proxy?: boolean;
+  summary?: string;
+  findings?: any[];
+  command?: string;
+  error?: string;
+  duration_s?: number;
+  fallback_reason?: string;
 }
 
 /** Read a server-sent event stream. An error event becomes an exception. */
@@ -64,6 +79,20 @@ export function labelStyles(label?: string) {
     case 'BENIGN': return { label: '✓ BENIGN', ...GREEN };
     default: return { label: 'NO VERDICT', ...GREY };
   }
+}
+
+/** Triage bands of server/pipeline/triage.py. */
+export function bandStyle(band: string) {
+  switch (band) {
+    case 'potentially_malicious': return { label: 'potentially malicious', color: '#f87171' };
+    case 'suspicious': return { label: 'suspicious', color: '#fbbf24' };
+    case 'benign': return { label: 'benign', color: '#34d399' };
+    default: return { label: 'unknown', color: '#94a3b8' };
+  }
+}
+
+export function riskText(score?: number | null) {
+  return score === null || score === undefined ? 'risk score not given' : `risk score ${score} / 100`;
 }
 
 /** Agent 1 gives a first impression in its own words, not a verdict label. */

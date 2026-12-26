@@ -12,6 +12,7 @@ plugins start from kernel structures, which only a full image holds.
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,7 +20,9 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-VOL_TIMEOUT_S = int(os.getenv("SPECTRA_VOL_TIMEOUT", "600"))
+# The app gives each plugin 30 s and then reads the live system instead. The evaluation runner has no
+# live system to fall back to, so it passes a longer limit.
+VOL_TIMEOUT_S = int(os.getenv("SPECTRA_VOL_TIMEOUT", "30"))
 MAX_FINDINGS_FOR_MODEL = 40
 _SEVERITY_ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "INFO": 3}
 
@@ -55,7 +58,7 @@ SPECTRA_CHECKS: Dict[str, Dict[str, Any]] = {
 # Standard Volatility plugins that Agent 1 may pick as well. They need a RAM image.
 VOLATILITY_CHECKS: Dict[str, Dict[str, str]] = {
     "windows.malfind": {"plugin": "windows.malware.malfind.Malfind", "title": "Volatility malfind",
-                        "memory": "Raw malfind output: suspicious memory regions with a hex dump and disassembly."},
+                        "memory": "Raw malfind output: suspicious memory regions and their protection."},
     "windows.ldrmodules": {"plugin": "windows.malware.ldrmodules.LdrModules", "title": "Volatility ldrmodules",
                            "memory": "Finds modules that are mapped but hidden from the loader lists."},
     "windows.cmdline": {"plugin": "windows.cmdline.CmdLine", "title": "Volatility cmdline",
@@ -215,13 +218,21 @@ def run_check(name: str, pid: int, memory_image: str = "", image_problem: str = 
     return record
 
 
+def _without_memory_bytes(finding: Dict[str, Any]) -> Dict[str, Any]:
+    """Content of memory stays on this computer. Addresses, protections and names may be sent."""
+    out = {k: v for k, v in finding.items() if k not in ("Hexdump", "Disasm")}
+    if isinstance(out.get("detail"), str):
+        out["detail"] = re.sub(r"\s*first bytes [0-9a-f]*", "", out["detail"])
+    return out
+
+
 def for_model(record: Dict[str, Any]) -> Dict[str, Any]:
     """The part of a check record that a model sees: worst findings first, with a cap."""
     findings = sorted(record.get("findings") or [], key=lambda f: _SEVERITY_ORDER.get(str(f.get("severity")), 1))
     out = {key: record.get(key) for key in ("check", "title", "status", "source", "proxy", "summary", "error")}
     if record.get("status") == "ok":
         out.pop("error")
-    out["findings"] = findings[:MAX_FINDINGS_FOR_MODEL]
+    out["findings"] = [_without_memory_bytes(f) for f in findings[:MAX_FINDINGS_FOR_MODEL]]
     if len(findings) > MAX_FINDINGS_FOR_MODEL:
         out["findings_left_out"] = len(findings) - MAX_FINDINGS_FOR_MODEL
     return out

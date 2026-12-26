@@ -8,7 +8,7 @@ The work is split so the VM needs no internet. The VM records evidence. A normal
 
 ## 1. Prepare
 
-On both machines, clone the repository with git (not a zip, or the code version is not recorded), then:
+On both machines, clone the repository with git or unpack the release zip. Do not use GitHub's own "Download ZIP", because it records no code version. Put `winpmem_mini_x64.exe` in `tools/`. Then:
 
 ```
 pip install -r requirements.txt
@@ -58,7 +58,7 @@ The runner picks the process to examine by a fixed rule: highest triage score in
 python tools/spectra_eval.py memory
 ```
 
-Volatility downloads the Windows symbols here, which is why this step is not in the VM. Do this before judging. The report refuses verdicts made from evidence that changed later.
+Volatility downloads the Windows symbols here, which is why this step is not in the VM. The app stops a plugin after 30 seconds. This step allows 30 minutes, so its results do not fall back because of a slow disk. Do this before judging. The report refuses verdicts made from evidence that changed later.
 
 ## 5. Judge
 

@@ -91,3 +91,21 @@ def test_unmeasured_features_are_not_clean(evidence):
     evidence["checks"] = {}
     for name in ("trivial", "rules", "rules_features", "checks_only"):
         assert baselines.RULE_CONFIGS[name](evidence)["prediction"] == NO_VERDICT
+
+
+SYSTEM32 = "C:\\Windows\\System32\\"
+TWELVE = [{"remote": f"8.8.8.{n}:443"} for n in range(12)]
+
+
+@pytest.mark.parametrize("name, path, cpu, connections, signature, bands", [
+    # TC-001: a signed system process at rest
+    ("svchost.exe", SYSTEM32 + "svchost.exe", 0, [], "Signed", ("benign",)),
+    # TC-002: odd name, high CPU, 12 connections
+    ("a8f3k2x9.exe", "C:\\Users\\a\\Downloads\\a8f3k2x9.exe", 85, TWELVE, "Unsigned", ("suspicious", "potentially_malicious")),
+    # TC-003: a signed vendor process must not be escalated, even when it is busy
+    ("RtkAudUService64.exe", SYSTEM32 + "DriverStore\\RtkAudUService64.exe", 0, [], "Signed", ("benign", "unknown")),
+    ("RtkAudUService64.exe", SYSTEM32 + "DriverStore\\RtkAudUService64.exe", 90, TWELVE, "Signed", ("benign", "unknown")),
+])
+def test_report_cases(name, path, cpu, connections, signature, bands):
+    points = triage.score(name, path, cpu, 0, connections)["score"]
+    assert triage.band(points, path, signature) in bands

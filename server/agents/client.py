@@ -27,7 +27,7 @@ RETRY_WAIT_S = (1, 2)
 TIMEOUT_S = 180
 
 OPENAI_MODEL = "gpt-4o-mini"
-CLAUDE_MODEL = "claude-sonnet-4-6"
+CLAUDE_MODEL = "claude-haiku-5-5"
 LOCAL_BASE_URL = "http://localhost:11434/v1"
 PROVIDERS = ("openai", "anthropic", "local")
 
@@ -265,16 +265,3 @@ def parse_json(text: str) -> Dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("LLM returned JSON that is not an object")
     return data
-
-
-# ── Older helpers, used by /api/agents/* and /api/dfir/triage ────────────────
-
-def call_llm(api_key: str, system_prompt: str, user_message: str,
-             max_tokens: int = 4096, temperature: float = 0.1) -> str:
-    return complete(resolve_settings(api_key, temperature=temperature), system_prompt, user_message, max_tokens).text
-
-
-def call_llm_json(api_key: str, system_prompt: str, user_message: str,
-                  max_tokens: int = 4096, temperature: float = 0.1) -> Dict[str, Any]:
-    settings = resolve_settings(api_key, temperature=temperature)
-    return parse_json(complete(settings, system_prompt, user_message, max_tokens, json_mode=True).text)

@@ -6,11 +6,11 @@ sample, and every configuration, model and repeat is judged from the same copy.
 """
 
 import hashlib
+import json
 import os
 import platform
 import subprocess
 import sys
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -35,27 +35,37 @@ def sha256_file(path: str) -> str:
     return digest.hexdigest()
 
 
-def _powershell(script: str, timeout: int, **env: str) -> str:
-    """Run fixed PowerShell text. Values go in through the environment, never into the script."""
-    done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                          capture_output=True, text=True, timeout=timeout, env={**os.environ, **env},
-                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    return done.stdout.strip()
+_SIGNATURE_SCRIPT = (
+    "[Console]::OutputEncoding = [Text.Encoding]::UTF8;"
+    "$paths = [Console]::In.ReadToEnd() | ConvertFrom-Json;"
+    "$out = foreach ($p in $paths) { $s = Get-AuthenticodeSignature -LiteralPath $p;"
+    " @{ path = $p; status = [string]$s.Status; signer = [string]$s.SignerCertificate.Subject } };"
+    "ConvertTo-Json -Compress -InputObject @($out)")
+
+
+def signatures(paths: List[str]) -> Dict[str, Dict[str, str]]:
+    """Authenticode status per file: Signed, Unsigned, Invalid (and why), or Unknown."""
+    out = {path: {"status": "Unknown", "signer": ""} for path in paths}
+    files = [path for path in paths if path and os.path.exists(path)]
+    if os.name != "nt" or not files:
+        return out
+    try:
+        # The paths go in as data on standard input, never into the script.
+        done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _SIGNATURE_SCRIPT],
+                              input=json.dumps(files), capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=30 + 2 * len(files), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        found = json.loads(done.stdout or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return out
+    names = {"Valid": "Signed", "NotSigned": "Unsigned", "": "Unknown"}
+    for item in found:
+        status = str(item.get("status") or "")
+        out[item["path"]] = {"status": names.get(status, f"Invalid ({status})"), "signer": str(item.get("signer") or "")}
+    return out
 
 
 def signature(path: str) -> Dict[str, str]:
-    """Authenticode status: Signed, Unsigned, Invalid (and why), or Unknown."""
-    if os.name != "nt" or not path or not os.path.exists(path):
-        return {"status": "Unknown", "signer": ""}
-    try:
-        text = _powershell("$s = Get-AuthenticodeSignature -LiteralPath $env:SPECTRA_FILE;"
-                           "$s.Status; if ($s.SignerCertificate) { $s.SignerCertificate.Subject }", 30, SPECTRA_FILE=path)
-    except (OSError, subprocess.SubprocessError):
-        return {"status": "Unknown", "signer": ""}
-    status, _, signer = text.partition("\n")
-    status = status.strip()
-    names = {"Valid": "Signed", "NotSigned": "Unsigned", "": "Unknown"}
-    return {"status": names.get(status, f"Invalid ({status})"), "signer": signer.strip()}
+    return signatures([path])[path]
 
 
 def _get(proc: psutil.Process, name: str, default: Any = "") -> Any:
@@ -114,31 +124,6 @@ def triage_result(process: Dict[str, Any], signature_status: str) -> Dict[str, A
     return result
 
 
-def dump_features(dump_path: str, process: Dict[str, Any]) -> Dict[str, Any]:
-    """Features for the two rule baselines. None means "not measured"."""
-    from server import detection_utils as du
-    dump, pid = Path(dump_path), int(process["pid"])
-    extractor, detector = du.FeatureExtractor(), du.HeuristicDetector()
-    features: Dict[str, Any] = {"yara_rules_hit": None}
-    if du.YARA_AVAILABLE:
-        with tempfile.TemporaryDirectory() as folder:
-            rules = Path(folder) / "rules.yar"
-            rules.write_text(du.DEFAULT_YARA, encoding="utf-8")
-            try:
-                compiled = du.yara.compile(str(rules))
-                features["yara_rules_hit"] = sorted(m.rule for m in compiled.match(str(dump)))
-            except du.yara.Error as exc:
-                features["yara_error"] = str(exc)
-    features["pe_headers"] = len(extractor.scan_pe_headers(dump))
-    features["high_entropy_regions"] = len(extractor.entropy_scan(dump))
-    features["path_deviation"] = bool(detector.detect_exec_path_deviation(process.get("path", ""), process.get("name", "")).get("deviation"))
-    features["registry_persistence"] = bool(detector.detect_registry_persistence())
-    features["injection_heuristic"] = bool(detector.detect_code_injection(pid).get("injection"))
-    features["hollowing_heuristic"] = bool(detector.detect_process_hollowing(dump, pid, extractor).get("hollowing"))
-    features["suspicious_network"] = bool(detector.detect_suspicious_network(pid, extractor).get("network_suspicious"))
-    return features
-
-
 def image_problem(image: Optional[Dict[str, Any]], create_time_epoch: Optional[float]) -> str:
     """Why a RAM image cannot be used for a process, or "" if it can.
 
@@ -158,11 +143,12 @@ def image_problem(image: Optional[Dict[str, Any]], create_time_epoch: Optional[f
 
 
 def run_checks(pid: int, image: Optional[Dict[str, Any]] = None, create_time_epoch: Optional[float] = None,
-               names: Optional[List[str]] = None, allow_live: bool = True) -> Dict[str, Dict[str, Any]]:
+               names: Optional[List[str]] = None, allow_live: bool = True,
+               timeout: int = checks_module.VOL_TIMEOUT_S) -> Dict[str, Dict[str, Any]]:
     problem = image_problem(image, create_time_epoch)
     path = "" if problem else image["path"]
     wanted = names or checks_module.available_checks(bool(path))
-    return {name: checks_module.run_check(name, pid, path, problem, allow_live) for name in wanted}
+    return {name: checks_module.run_check(name, pid, path, problem, allow_live, timeout) for name in wanted}
 
 
 def _version(module: str) -> str:
@@ -173,8 +159,24 @@ def _version(module: str) -> str:
         return "not installed"
 
 
-def code_version() -> Dict[str, Any]:
+def code_files() -> List[str]:
+    """Files that decide a result: the pipeline, the plugins and the runner."""
     root = Path(__file__).resolve().parents[2]
+    found = [p for folder in ("server", "custom plugins", "tools") for p in (root / folder).rglob("*")
+             if p.suffix in (".py", ".yar", ".json") and "__pycache__" not in p.parts]
+    return sorted(p.relative_to(root).as_posix() for p in found)
+
+
+def code_version() -> Dict[str, Any]:
+    """The commit, from git or from the VERSION.json of a downloaded folder, and whether files changed since."""
+    root = Path(__file__).resolve().parents[2]
+    if not (root / ".git").exists():
+        try:
+            version = json.loads((root / "VERSION.json").read_text(encoding="utf-8"))
+            files = {name: sha256_file(str(root / name)) for name in code_files()}
+            return {"commit": version["commit"], "uncommitted_changes": files != version["files"]}
+        except (OSError, ValueError, KeyError):
+            return {"commit": "unknown", "uncommitted_changes": None}
     try:
         commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, timeout=10).stdout.strip()
         changed = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=root,

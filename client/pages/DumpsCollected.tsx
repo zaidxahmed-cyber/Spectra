@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScanContext } from "../lib/ScanContext";
-import { API_BASE_URL } from "@/lib/api";
+import { memoryAPI } from "../lib/api";
 
 const btnPrimary: React.CSSProperties = {
   display: "flex", alignItems: "center", gap: 8, padding: "9px 18px", borderRadius: 10,
@@ -13,7 +13,7 @@ const btnPrimary: React.CSSProperties = {
 const btnDisabled: React.CSSProperties = {
   ...btnPrimary,
   background: "rgba(15,23,42,0.4)", borderColor: "rgba(100,116,139,0.2)",
-  color: "#475569", cursor: "not-allowed",
+  color: "#8494a9", cursor: "not-allowed",
 };
 
 function fmtBytes(b?: number) {
@@ -33,13 +33,13 @@ const metaValueStyle: React.CSSProperties = {
 };
 
 export default function DumpsCollected() {
-  const { processes, dumps, setDumps, addTimeline } = useScanContext();
+  const { processes, dumps } = useScanContext();
   const [selectedPid, setSelectedPid] = useState<number | "">("");
   const [dumping, setDumping] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
 
   const sortedProcesses = useMemo(() =>
-    [...processes].sort((a, b) => a.name === b.name ? a.pid - b.pid : a.name.localeCompare(b.name)),
+    processes.filter((p) => p.status === "running").sort((a, b) => a.name === b.name ? a.pid - b.pid : a.name.localeCompare(b.name)),
   [processes]);
 
   const selectedProcess = useMemo(
@@ -50,53 +50,16 @@ export default function DumpsCollected() {
   const handleTakeDump = useCallback(async () => {
     if (!selectedProcess || dumping) return;
     setDumping(true);
-    setStatusMsg("");
+    setStatusMsg(`Dumping ${selectedProcess.name}. A large process can take a minute.`);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/memory/dump`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pid: selectedProcess.pid }),
-      });
-      if (response.ok) {
-        const result = await response.json().catch(() => ({}));
-        const newDump = {
-          pid: selectedProcess.pid,
-          name: selectedProcess.name,
-          dump_path: result.dump_path || result.path || "",
-          status: "success",
-          method: result.method || "procdump",
-          timestamp: new Date().toISOString(),
-          size: result.size || 0,
-          sha256: result.sha256 || "",
-          architecture: result.architecture || "",
-          loaded_modules: result.loaded_modules || [],
-          path: selectedProcess.path || "",
-          ppid: selectedProcess.ppid,
-          commandLine: selectedProcess.commandLine || "",
-          isNewDump: true,
-          source: "manual",
-        };
-        setDumps(prev => {
-          const filtered = prev.filter(d => !(d.pid === newDump.pid && d.dump_path === newDump.dump_path));
-          return [newDump, ...filtered];
-        });
-        setStatusMsg(`Captured ${selectedProcess.name} (PID ${selectedProcess.pid})`);
-        addTimeline?.({
-          time: new Date().toLocaleTimeString(),
-          color: "#3b82f6",
-          title: "Memory Dump Captured",
-          detail: `Process ${selectedProcess.name} (${selectedProcess.pid}) — dump complete`,
-        });
-      } else {
-        const err = await response.text();
-        setStatusMsg(`Failed: ${err}`);
-      }
+      const dump = await memoryAPI.dump(selectedProcess.pid);
+      setStatusMsg(`Dumped ${dump.name} (PID ${dump.pid}) with ${dump.method}`);
     } catch (err: any) {
-      setStatusMsg(`Failed: ${err.message ?? err}`);
+      setStatusMsg(`Failed. ${err.message}`);
     } finally {
       setDumping(false);
     }
-  }, [selectedProcess, dumping, addTimeline, setDumps]);
+  }, [selectedProcess, dumping]);
 
   // Typeahead state
   const [query, setQuery] = useState("");
@@ -149,7 +112,7 @@ export default function DumpsCollected() {
   return (
     <div className="dash-content">
       {/* ── Compact Header + Capture Bar ── */}
-      <div className="pipeline-panel" style={{ flexShrink: 0, padding: "14px 22px" }}>
+      <div className="pipeline-panel" style={{ flex: "0 0 auto", minHeight: 0, overflow: "visible", position: "relative", zIndex: 5, padding: "14px 22px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -158,7 +121,7 @@ export default function DumpsCollected() {
               </h1>
               <span className="live-dot" />
             </div>
-            <p style={{ margin: "3px 0 0", fontSize: 10, color: "rgba(148,163,184,0.55)", fontFamily: "monospace", letterSpacing: "0.12em", textTransform: "uppercase" }}>
+            <p style={{ margin: "3px 0 0", fontSize: 10, color: "rgba(148,163,184,0.85)", fontFamily: "monospace", letterSpacing: "0.12em", textTransform: "uppercase" }}>
               {sortedProcesses.length} processes available · {dumps.length} dumps captured
             </p>
           </div>
@@ -195,7 +158,7 @@ export default function DumpsCollected() {
                 <button
                   type="button"
                   onClick={() => { setQuery(""); setSelectedPid(""); setOpen(true); }}
-                  style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", background: "transparent", border: "none", color: "#64748b", cursor: "pointer", fontSize: 14, padding: 0, lineHeight: 1 }}
+                  style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", background: "transparent", border: "none", color: "#8494a9", cursor: "pointer", fontSize: 14, padding: 0, lineHeight: 1 }}
                   title="Clear"
                 >×</button>
               )}
@@ -236,7 +199,7 @@ export default function DumpsCollected() {
                 <div style={{
                   position: "absolute", top: "calc(100% + 6px)", left: 0, right: 0, zIndex: 50,
                   background: "rgba(4,12,28,0.96)", border: "1px solid rgba(6,182,212,0.2)",
-                  borderRadius: 14, padding: "12px 14px", fontSize: 12, color: "#64748b",
+                  borderRadius: 14, padding: "12px 14px", fontSize: 12, color: "#8494a9",
                   fontFamily: "'Rajdhani', sans-serif", letterSpacing: "0.04em",
                 }}>
                   No matches for "{query}"
@@ -268,7 +231,7 @@ export default function DumpsCollected() {
       <div className="pipeline-panel" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: 0 }}>
         <div style={{ flexShrink: 0, padding: "14px 22px", borderBottom: "1px solid rgba(6,182,212,0.08)", background: "rgba(4,12,28,0.4)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div className="pipeline-title" style={{ marginBottom: 0 }}>Dump Records</div>
-          <span style={{ fontSize: 10, fontFamily: "monospace", color: "#475569", letterSpacing: "0.12em" }}>
+          <span style={{ fontSize: 10, fontFamily: "monospace", color: "#8494a9", letterSpacing: "0.12em" }}>
             SESSION TOTAL · {dumps.length}
           </span>
         </div>
@@ -280,46 +243,37 @@ export default function DumpsCollected() {
               <path d="M2 12l10 5 10-5" />
               <path d="M2 17l10 5 10-5" />
             </svg>
-            <p style={{ color: "rgba(148,163,184,0.5)", fontSize: 13, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.14em", textTransform: "uppercase" }}>
+            <p style={{ color: "rgba(148,163,184,0.85)", fontSize: 13, fontFamily: "'Rajdhani',sans-serif", letterSpacing: "0.14em", textTransform: "uppercase" }}>
               No dumps captured yet
             </p>
           </div>
         ) : (
           <div style={{ flex: 1, overflowY: "auto", padding: "16px 22px", display: "flex", flexDirection: "column", gap: 12 }}>
-            {dumps.map((d, i) => (
-              <div key={i} style={{ border: "1px solid rgba(6,182,212,0.12)", borderRadius: 12, padding: "14px 18px", background: "rgba(6,12,28,0.55)", backdropFilter: "blur(8px)" }}>
+            {dumps.map((d) => (
+              <div key={d.path} style={{ border: "1px solid rgba(6,182,212,0.12)", borderRadius: 12, padding: "14px 18px", background: "rgba(6,12,28,0.55)", backdropFilter: "blur(8px)" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <span style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 13, color: "#22d3ee", letterSpacing: "0.1em" }}>
                       {d.name}
                     </span>
-                    <span style={{ fontFamily: "monospace", fontSize: 11, color: "#475569" }}>PID {d.pid}</span>
+                    <span style={{ fontFamily: "monospace", fontSize: 11, color: "#8494a9" }}>PID {d.pid}</span>
                   </div>
-                  <span style={{
-                    fontSize: 9, fontFamily: "monospace", letterSpacing: "0.1em", textTransform: "uppercase",
-                    padding: "3px 9px", borderRadius: 999,
-                    background: d.status === "success" ? "rgba(16,185,129,0.1)" : "rgba(245,158,11,0.1)",
-                    border: `1px solid ${d.status === "success" ? "rgba(16,185,129,0.4)" : "rgba(245,158,11,0.4)"}`,
-                    color: d.status === "success" ? "#34d399" : "#fbbf24",
-                  }}>
-                    {d.status}
-                  </span>
+                  <span style={{ fontSize: 10, fontFamily: "monospace", color: "#94a3b8" }}>{d.source}</span>
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 14 }}>
                   <div><span style={labelStyle}>Size</span><span style={metaValueStyle}>{fmtBytes(d.size)}</span></div>
                   <div><span style={labelStyle}>Method</span><span style={metaValueStyle}>{d.method || "—"}</span></div>
-                  <div><span style={labelStyle}>Architecture</span><span style={metaValueStyle}>{d.architecture || "—"}</span></div>
                   <div><span style={labelStyle}>Captured</span><span style={metaValueStyle}>{d.timestamp ? new Date(d.timestamp).toLocaleTimeString() : "—"}</span></div>
-                  <div style={{ gridColumn: "span 4" }}>
+                  <div style={{ gridColumn: "span 3" }}>
                     <span style={labelStyle}>Dump Path</span>
-                    <span style={{ ...metaValueStyle, color: "#64748b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "block" }} title={d.dump_path}>
-                      {d.dump_path || "—"}
+                    <span style={{ ...metaValueStyle, color: "#8494a9", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "block" }} title={d.path}>
+                      {d.path}
                     </span>
                   </div>
                   {d.sha256 && (
-                    <div style={{ gridColumn: "span 4" }}>
+                    <div style={{ gridColumn: "span 3" }}>
                       <span style={labelStyle}>SHA-256</span>
-                      <span style={{ ...metaValueStyle, color: "#64748b", wordBreak: "break-all" }} title={d.sha256}>
+                      <span style={{ ...metaValueStyle, color: "#8494a9", wordBreak: "break-all" }} title={d.sha256}>
                         {d.sha256}
                       </span>
                     </div>

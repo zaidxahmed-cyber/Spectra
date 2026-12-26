@@ -9,7 +9,7 @@ import json
 from typing import Any, Dict, List, Optional, Tuple
 
 from server.agents.client import LLMResult, LLMSettings, complete, parse_json
-from server.knowledge.retriever import earliest_stage
+from server.knowledge.attack_stage import earliest_stage
 from server.pipeline import checks as checks_module
 from server.pipeline import injection, labels
 from server.pipeline.prompts import AGENT1_SYSTEM, AGENT2_SYSTEM, prompt_hash
@@ -42,6 +42,14 @@ def process_view(evidence: Dict[str, Any]) -> Dict[str, Any]:
         view["process_dump"] = {"size": dump.get("size"), "sha256": dump["sha256"],
                                 "note": "acquired and hashed only, its content was not analysed"}
     return view
+
+
+def risk_score(reply: Dict[str, Any]) -> Optional[int]:
+    """The agent's own 0-100 estimate, or None if it gave no usable number. It is not a calibrated probability."""
+    value = reply.get("risk_score")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100:
+        return None
+    return round(value)
 
 
 def _finish(system: str, payload: Dict[str, Any], scanned: Any) -> Tuple[str, str, Dict[str, Any]]:
@@ -78,7 +86,7 @@ def read_agent1(result: LLMResult, evidence: Dict[str, Any]) -> Dict[str, Any]:
         if check_id in allowed and check_id not in chosen:
             chosen.append(check_id)
     return {
-        "report": report, "error": error, "llm": result.record(),
+        "report": report, "risk_score": risk_score(report), "error": error, "llm": result.record(),
         "checks_requested": asked, "checks_selected": chosen,
         # When nothing usable was chosen all six run. That is not a choice of the agent.
         "selection_fallback": not chosen,
@@ -105,7 +113,7 @@ def read_agent2(result: LLMResult) -> Dict[str, Any]:
     decision = labels.describe(verdict.get("verdict"))
     if decision["raw_label"] == labels.NO_VERDICT and not error:
         error = f"The model gave no valid verdict label: {decision['model_text']!r}"
-    return {"decision": decision, "verdict": verdict, "error": error, "raw_text": result.text if error else "",
+    return {"decision": decision, "risk_score": risk_score(verdict), "verdict": verdict, "error": error, "raw_text": result.text if error else "",
             "attack_stage": stage_for(verdict, decision["raw_label"]), "llm": result.record()}
 
 

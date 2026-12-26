@@ -9,9 +9,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "custom plugins"), str(ROOT / "tools")]
 
-AGENT1_REPLY = {"case_summary": "test", "preliminary_assessment": "SUSPICIOUS",
+AGENT1_REPLY = {"case_summary": "test", "preliminary_assessment": "SUSPICIOUS", "risk_score": 40,
                 "recommended_plugins": ["spectra_execpath", "spectra_parentchild", "windows.malfind", "made_up"]}
-AGENT2_REPLY = {"verdict": "SUSPICIOUS", "confidence": "LOW", "verdict_summary": "test verdict",
+AGENT2_REPLY = {"verdict": "SUSPICIOUS", "confidence": "LOW", "risk_score": 55, "verdict_summary": "test verdict",
                 "mitre_mapping": [{"technique_id": "T1055"}]}
 
 
@@ -62,6 +62,7 @@ def model(monkeypatch, tmp_path):
     from server.agents import client
     monkeypatch.setattr(config, "ANALYSIS_DIR", tmp_path / "analysis")
     monkeypatch.setattr(config, "RESULTS_DIR", tmp_path / "results")
+    monkeypatch.setattr(config, "PROCESSES_DIR", tmp_path)
     monkeypatch.setattr(client, "RETRY_WAIT_S", (0, 0))
     for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "SPECTRA_LLM_PROVIDER", "SPECTRA_LLM_MODEL", "SPECTRA_LLM_BASE_URL"):
         monkeypatch.delenv(name, raising=False)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assessmentStyles, labelStyles, readEvents, sourceLabel } from './pipeline';
+import { assessmentStyles, bandStyle, labelStyles, readEvents, riskText, sourceLabel } from './pipeline';
 
 const stream = (parts: string[]) => new Response(new ReadableStream({
   start(controller) {
@@ -30,6 +30,14 @@ describe('labels', () => {
   });
   it('reads the assessment by its start', () => {
     expect(assessmentStyles('LIKELY BENIGN, not malicious').label).toContain('BENIGN');
+  });
+  it('shows a missing risk score as missing, not as zero', () => {
+    expect(riskText(null)).toContain('not given');
+    expect(riskText(0)).toContain('0 / 100');
+  });
+  it('shows an unknown triage band as unknown', () => {
+    expect(bandStyle('unknown').label).toBe('unknown');
+    expect(bandStyle('potentially_malicious').label).toBe('potentially malicious');
   });
   it('marks live proxies', () => {
     expect(sourceLabel({ source: 'live_host', proxy: true })).toBe('LIVE PROXY');

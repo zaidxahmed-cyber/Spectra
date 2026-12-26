@@ -35,8 +35,6 @@ function ProgressRing({ id, count, pct, label }: { id: string; count: number; pc
   const cx = s / 2, cy = s / 2;
   const r1 = 132, r2 = 115, r3 = 98, r4 = 78;
   const circ2 = 2 * Math.PI * r2;
-  const sweep = 0.18 * circ2;
-  const gap = 0.82 * circ2;
   const clampedPct = Math.min(Math.max(pct, 0), 100);
 
   return (
@@ -60,9 +58,6 @@ function ProgressRing({ id, count, pct, label }: { id: string; count: number; pc
         <circle cx={cx} cy={cy} r={r1 + 4} fill="none" stroke="rgba(6,182,212,0.1)" strokeWidth="4" strokeDasharray="1.5 14" className="ring-counter-rotate" />
         {/* Main track */}
         <circle cx={cx} cy={cy} r={r2} fill="none" stroke="rgba(6,182,212,0.12)" strokeWidth="14" strokeLinecap="round" />
-        {/* Sweeping arc decoration */}
-        <circle cx={cx} cy={cy} r={r2} fill="none" stroke={`url(#g-${id})`} strokeWidth="14" strokeLinecap="round"
-          strokeDasharray={`${sweep} ${gap}`} filter={`url(#gl-${id})`} className="ring-sweep" />
         {/* Actual progress arc */}
         {clampedPct > 0 && (
           <circle
@@ -89,12 +84,12 @@ function ProgressRing({ id, count, pct, label }: { id: string; count: number; pc
 }
 
 // ── Metric card ──────────────────────────────────────────────────────────────
-function MetricCard({ id, title, count, pct, label }: { id: string; title: string; count: number; pct: number; label: string }) {
+function MetricCard({ id, title, count, pct, label, live }: { id: string; title: string; count: number; pct: number; label: string; live: boolean }) {
   return (
     <div className="dash-metric-card">
       <div className="metric-header">
         <span className="metric-title">{title}</span>
-        <span className="live-dot" />
+        {live && <span className="live-dot" />}
       </div>
       <ProgressRing id={id} count={count} pct={pct} label={label} />
     </div>
@@ -139,13 +134,11 @@ function Particles() {
 
 // ── Main dashboard ───────────────────────────────────────────────────────────
 export default function Dashboard() {
-  const { timeline, metrics } = useScanContext();
+  const { timeline, metrics, dumps, scanning, serverError } = useScanContext();
 
-  const processCount = metrics.processes;
-  const processPct = Math.min(processCount, 100);
-
-  const dumpCount = metrics.dumps;
-  const dumpPct = Math.min(dumpCount * 10, 100);
+  // The rings show shares: flagged of all running processes, and dumped of all listed processes.
+  const share = (part: number, whole: number) => (whole ? (part / whole) * 100 : 0);
+  const dumped = new Set(dumps.map((d) => d.pid)).size;
 
   return (
     <div className="dash-content">
@@ -159,8 +152,9 @@ export default function Dashboard() {
 
       {/* Metrics row */}
       <div className="dash-metrics-row">
-        <MetricCard id="processes" title="Processes Observed" count={processCount} pct={processPct} label="Processes" />
-        <MetricCard id="dumps" title="Memory Dumps" count={dumpCount} pct={dumpPct} label="Dumps" />
+        <MetricCard id="processes" title="Running processes" count={metrics.processes} pct={scanning ? 100 : 0} label="Processes" live={scanning} />
+        <MetricCard id="flagged" title="Flagged by triage" count={metrics.flagged} pct={share(metrics.flagged, metrics.processes)} label="Flagged" live={scanning} />
+        <MetricCard id="dumps" title="Memory dumps" count={metrics.dumps} pct={share(dumped, metrics.processes)} label="Dumps" live={scanning} />
       </div>
 
       {/* Pipeline panel */}
@@ -173,14 +167,14 @@ export default function Dashboard() {
         {timeline.length === 0 ? (
           <div className="pipeline-idle">
             <CircuitIcon />
-            <p className="pipeline-cursor">Awaiting pipeline activity</p>
+            <p className="pipeline-cursor">{serverError || "Awaiting pipeline activity"}</p>
           </div>
         ) : (
           <div className="pipeline-timeline">
             {[...timeline].reverse().map((event, i) => (
               <div key={i} className="timeline-item">
                 <span className="timeline-time">
-                  {event.time.split(",")[1]?.trim() || event.time}
+                  {event.time}
                 </span>
                 <div className="timeline-dot" style={{ background: event.color, boxShadow: `0 0 6px ${event.color}` }} />
                 <div className="timeline-content">

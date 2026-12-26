@@ -6,13 +6,17 @@ With OpenAI or Anthropic, both agents send JSON to that company. With `local`, i
 
 | Sent | Not sent |
 |---|---|
-| Process name, path, command line, PID, parent, start time, CPU, RAM | Memory dumps and RAM images |
+| Process name, path, command line, PID, parent, start time, CPU, RAM | Memory dumps and RAM images, nor bytes from them |
 | Loaded module paths (first 80), connections with IP addresses | File contents |
 | Signature status and signer, triage score | Sample ID, class label, family, notes |
-| Check findings, up to 40 per check. They can hold registry values, memory addresses and, for `windows.malfind`, a short hex dump and disassembly | Local paths of dumps |
+| Check findings, up to 40 per check. They can hold registry values and memory addresses. Hex dumps and disassembly are removed first | Local paths of dumps |
 | Size and SHA-256 of the process dump | |
 
 `server/pipeline/redaction.py` hides Windows user names, emails and common forms of passwords, tokens and keys before sending. It is pattern matching, so it can miss a secret in an unusual form. IP addresses, host names in URLs and file names are not hidden. Do not write "no sensitive data leaves the host". Each saved verdict counts what was hidden. The saved JSON itself holds the full evidence without redaction, so treat it as sensitive.
+
+## Keys
+
+API keys are encrypted with Windows DPAPI for the current Windows user. If DPAPI fails, the app refuses to save the key. A key in `.env` is plain text, so prefer the app.
 
 ## Prompt injection
 
@@ -23,6 +27,8 @@ Malware controls its own name, command line and registry values, and the model r
 3. The app shows a warning, and the report counts such runs.
 
 This lowers the risk. It does not remove it. How well it holds against a real attacker has not been measured.
+
+The risk score of each agent is the model's own estimate. It is not a measured probability, and the paper's numbers do not use it.
 
 ## Evasion
 
