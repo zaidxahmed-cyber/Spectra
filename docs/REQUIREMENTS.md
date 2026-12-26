@@ -10,14 +10,14 @@ All tests run on Linux and, through GitHub Actions (`.github/workflows/windows.y
 |---|---|---|---|
 | FR-1.1 list processes with all fields | Done | `server/monitor.py` | Windows |
 | FR-1.2 classify each process | Done. The bands are benign, unknown, suspicious, potentially malicious | `server/pipeline/triage.py` | Yes |
-| FR-1.3 signatures protect trusted programs | Done. Signed and in a trusted folder never goes above "unknown" | `triage.py`, `evidence.py` | Windows |
+| FR-1.3 signatures protect trusted programs | Done. Every row of the list gets its signature, checked on Windows. Signed and in a trusted folder never goes above "unknown" | `triage.py`, `evidence.py` | Windows |
 | FR-1.4 dump a process, with path, size, SHA-256 | Done with ProcDump, `MiniDumpWriteDump` or `comsvcs.dll`. Magnet RAM Capture cannot dump one process, it takes all RAM | `server/acquisition.py` | Windows, each of the three |
 | FR-1.5 start and stop the scan | Done. Nothing restarts it after a stop | `monitor.py`, Process Monitor page | Yes |
 | FR-1.6 live counts on the dashboard | Done | Dashboard page | Yes |
 | FR-2.1 send metadata and dump details to the agent | Done, with user names and secrets hidden | `server/pipeline/judge.py` | Yes, with a fake model |
 | FR-2.2 structured JSON from the agent | Done | `judge.py`, `prompts.py` | Yes, with a fake model |
-| FR-2.3 run only the recommended plugins, streamed | Done. All six run if the agent names none that exist | `api_server.py` | Yes, with a fake model |
-| FR-2.4 30-second limit, then live fallback | Done | `server/pipeline/checks.py` | Yes |
+| FR-2.3 run only the recommended plugins, streamed | Done, but the app also runs the other checks after them unless "Also run the checks Agent 1 did not pick" is unticked. The evaluation runner keeps to the recommended ones, as the paper says. All six run if the agent names none that exist | `api_server.py` | Yes, with a fake model |
+| FR-2.4 30-second limit, then live fallback | Done. Injection and hollowing read the process dump before they fall back to the live system | `server/pipeline/checks.py` | Yes |
 | FR-2.5 verdict, confidence, risk score, summary, steps | Done | `judge.py`, Verdict page | Yes, with a fake model |
 | FR-2.6 export the report | Done as HTML next to the JSON | `server/case_report.py` | Yes |
 | FR-2.7 key encrypted with DPAPI | Done for OpenAI and Anthropic. Without DPAPI the key is refused | `server/keystore.py` | Windows |
@@ -34,7 +34,7 @@ All tests run on Linux and, through GitHub Actions (`.github/workflows/windows.y
 | NFR-USE-3 clear errors | Done. Each error says the cause and the next step |
 | NFR-PERF-1 process list within 5 seconds | Done, tested on Windows |
 | NFR-PERF-2 fallback within 30 + 5 seconds | Done for the limit. On a 2 GB image the network plugin took 49 seconds on the test machine, so it falls back in the app. The evaluation runner allows longer |
-| NFR-PERF-3 assessment within 15 seconds | **Not measured** with a real model. Each saved case records the time |
+| NFR-PERF-3 assessment within 15 seconds | Seen once: 9.7 seconds for Agent 1 with gpt-4o-mini on the team's PC. More runs are needed. Each saved case records the time |
 | NFR-SEC-1 key encrypted at rest | Done, tested on Windows. A key in `.env` is plain text |
 | NFR-SEC-2 HTTPS to the provider | Done by the official OpenAI and Anthropic libraries. A local model uses HTTP on this computer |
 | NFR-SEC-3 no dump content to the model | Done. Hex dumps and disassembly are removed too |
@@ -50,17 +50,50 @@ All tests run on Linux and, through GitHub Actions (`.github/workflows/windows.y
 | TC-005 | `test_keystore.py`, `test_windows.py` | |
 | TC-006 | `test_monitor.py`, `test_api.py` | |
 | TC-007 | `test_api.py` | |
-| TC-008 | `test_api.py` | With a fake model. A real one still needs a run with a key |
+| TC-008 | `test_api.py` | With a fake model. The team ran it once with gpt-4o-mini |
+
+## Memory checks on real Windows
+
+`tests/test_windows_memory.py` puts a paused, harmless program (Ping, PowerShell) into the state that an attack leaves behind, dumps it and reads the dump. Nothing harmful runs.
+
+| State | Result |
+|---|---|
+| Unchanged Ping, 32-bit Ping, PowerShell | No alarm |
+| Data in writable and executable memory | Injection, MEDIUM |
+| Start of common shellcode, a whole second program, or a thread start in private memory | Injection, HIGH |
+| `AmsiScanBuffer` overwritten in PowerShell | Injection, HIGH |
+| 2 KB of the program's own code overwritten | Hollowing, HIGH |
+| Image base points to private memory | Hollowing, HIGH |
+
+`tests/try_ram.py` captures the full RAM of the Windows machine, and Volatility runs all six checks and three standard plugins on it. It also finds a second program that was placed in the memory of Ping.
+
+`tests/benign_survey.py` runs the checks on ordinary programs, admin commands and everything else that is running, and prints each false alarm.
+
+Result on Windows Server 2022, commit `aaff621`:
+
+| | |
+|---|---|
+| Processes examined | 166, of which 24 were started for the test (PowerShell in 9 ways, Notepad, VBScript, an HTML application, browsers, Python, Node.js, Java and others) |
+| False alarms of the injection and hollowing checks | 1, MEDIUM, in `RuntimeBroker.exe` |
+| Processes with a MEDIUM alarm of any check | 16. Ten are Firefox, because Windows starts it at logon. No HIGH alarm |
+| Called malicious by the six checks alone, without a model | 0 |
+| Flagged by the paper's triage score | 19 |
+| Not examined | 34. Protected Windows processes cannot be dumped, and some programs had ended |
+| Slowest check | 2.0 seconds |
+
+After this run the autorun rule was changed: a program installed in Program Files now gives LOW, unless it is a script host.
+
+These are laboratory states. They show that the checks work, not how much real malware they catch.
+
+## RAM capture
+
+WinPmem 2.0.1's own program stops with an empty file on Windows Server 2022, and Volatility does not find the page table of that system by itself. SPECTRA therefore loads WinPmem's signed driver and reads the RAM with its own code (`server/pmem.py`), and tells Volatility the page table address (`custom plugins/spectra_pagetable.py`). On the test machine 43 MB of 16 GB could not be read, which are zeros in the image. The network plugin took 38 seconds there, longer than the app's 30-second limit, so the app shows the live connections instead.
+
+Core isolation (Memory integrity) in Windows Security or an antivirus can block the driver. SPECTRA then says so and reads the process dump. Check the VM before the evaluation with `python tests/try_ram.py C:/ram/memory.raw` as administrator.
 
 ## Not tested anywhere yet
 
-A real language model, real malware, and the proposed benign commands in `eval/benign_candidates.csv`. The memory plugins were tested on RAM images of clean Windows 10 and Windows XP.
-
-## RAM capture does not work on every machine
-
-On GitHub's Windows Server 2022 machine the included WinPmem 2.0.1 loads its driver, then stops with exit code 1 and an empty file. All three of its read methods do the same. The cause is not known. That machine has virtualization-based security switched on. SPECTRA reports the failure and uses the live checks.
-
-Before the evaluation, start the VM's terminal as administrator and run `python tests/try_ram.py C:/ram/memory.raw`. It uses a harmless process. If it does not end with "All checks read the RAM image", solve that first, because the paper's memory claims depend on it.
+Real malware, and the proposed benign commands in `eval/benign_candidates.csv` with a real model.
 
 ## Out of date in the FYP report
 
@@ -70,6 +103,6 @@ Before the evaluation, start the VM's terminal as administrator and run `python 
 | Magnet RAM Capture | ProcDump, `MiniDumpWriteDump`, `comsvcs.dll` for a process. WinPmem for full RAM, Magnet only if WinPmem is missing |
 | Points +3, +2, +1 with bands from 0 to 7 | 35, 30 and 35 points with bands at 15, 40 and 70 |
 | MITRE ATT&CK mapping and a local model are future work | Both are built |
-| Volatility reads the process dump | It cannot. It needs a full RAM image |
+| Volatility reads the process dump | It cannot. SPECTRA reads the dump itself for injection and hollowing. Volatility needs a full RAM image |
 | `argus_output/dumps` | `SpectraAnalysis/Dumps` |
 | Old library versions | See `requirements.txt` |

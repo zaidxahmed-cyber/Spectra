@@ -50,6 +50,10 @@ def test_autorun():
     assert rules.assess_autorun(f'"{onedrive}" /background', "OneDrive.exe", onedrive)["severity"] == "MEDIUM"
     assert rules.assess_autorun("C:\\other.exe", "OneDrive.exe", onedrive)["severity"] == "LOW"
     assert rules.assess_autorun("powershell -enc SQBFAFgAIAAoAE4AZQB3AC0A")["severity"] == "HIGH"
+    firefox, pwsh = "C:\\Program Files\\Mozilla Firefox\\firefox.exe", "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+    assert rules.assess_autorun(f'"{firefox}" -os-autostart', "firefox.exe", firefox)["severity"] == "LOW"
+    assert rules.assess_autorun(f'"{pwsh}" -File a.ps1', "pwsh.exe", pwsh)["severity"] == "MEDIUM"
+    assert rules.assess_autorun(f'"{pwsh}" -enc SQBFAFgAIAAoAE4AZQB3AC0A', "pwsh.exe", pwsh)["severity"] == "HIGH"
 
 
 def test_hollowing():

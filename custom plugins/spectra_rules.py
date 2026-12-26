@@ -139,11 +139,15 @@ def assess_autorun(value_data: str, target_name: str = "", target_path: str = ""
     """An autorun entry counts against the target only when it points at it."""
     data = canonical_path(str(value_data))
     path = canonical_path(target_path) if target_path else ""
-    if path and path in data:
+    linked = bool(path and path in data)
+    if any(rx.search(data) for rx, _ in _CMDLINE_PATTERNS):
+        return finding("HIGH", "Autorun entry holds an encoded or in-memory command", points_to_target=linked)
+    if linked and path.startswith(("c:\\program files\\", "c:\\program files (x86)\\")) and path.rsplit("\\", 1)[-1] not in SCRIPT_HOSTS:
+        # Only an administrator can write there, and many installed programs start with Windows.
+        return finding("LOW", "Autorun entry starts the examined program, which is installed in Program Files", points_to_target=True)
+    if linked:
         # MEDIUM only: OneDrive, Teams and many others start this way from AppData.
         return finding("MEDIUM", "Autorun entry starts the examined program", points_to_target=True)
-    if any(rx.search(data) for rx, _ in _CMDLINE_PATTERNS):
-        return finding("HIGH", "Autorun entry holds an encoded or in-memory command", points_to_target=False)
     return finding("LOW", "Autorun entry not linked to the examined process", points_to_target=False)
 
 

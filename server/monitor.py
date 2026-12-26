@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 POLL_S = 0.5
 REFRESH_S = 3.0
 SIGNATURE_BATCH, SIGNATURE_TRIES = 40, 3
+MAX_ENDED = 500
 CRITERIA = {"unusual_name": "Unusual name", "high_resource_usage": "High resource usage",
             "unusual_network_activity": "Network activity"}
 
@@ -174,6 +175,10 @@ class ProcessMonitor:
             if pid not in live and record["status"] != "exited":
                 record.update(status="exited", cpuUsage=0.0, exitedAt=now())
                 self._handles.pop(pid, None)
+        ended = [pid for pid, r in self._records.items() if r["status"] == "exited"]
+        # Oldest first and unflagged before flagged, so that a scan of many hours does not grow without end.
+        for pid in sorted(ended, key=lambda p: (self._records[p]["suspicionScore"] > 0, self._records[p].get("exitedAt") or ""))[:max(0, len(ended) - MAX_ENDED)]:
+            del self._records[pid]
         if not fresh:
             return []
         self._own = own_processes()
