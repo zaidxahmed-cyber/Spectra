@@ -35,7 +35,9 @@ def test_whole_flow(client, model):
     done = [e for e in ran if e["type"] == "plugin-complete"]
     # No memory image, so the malfind that Agent 1 asked for is not available.
     assert [e["plugin"] for e in done] == ["spectra_execpath", "spectra_parentchild", "spectra_codeinjection", "spectra_hollowing"]
-    assert all(e["record"]["source"] == "live_host" for e in done)
+    # Only Windows can dump the process, so elsewhere the two memory checks fall back to the running system.
+    memory = "process_dump" if sys.platform == "win32" else "live_host"
+    assert [e["record"]["source"] for e in done] == ["live_host", "live_host", memory, memory]
     last = events(client.post("/api/forensics/verdict", json=case))[-1]
     assert last["decision"]["raw_label"] == "SUSPICIOUS"
     assert last["risk_score"] == 55 and first["agent1"]["risk_score"] == 40
