@@ -54,7 +54,9 @@ def test_model_never_sees_label_or_secret(model, evidence):
 
 def test_full_run(model, evidence):
     out = judge.run_llm_config("full", evidence, settings(model))
-    assert out["checks_used"] == ["spectra_execpath", "spectra_parentchild", "windows.malfind"]
+    memory = ["spectra_codeinjection", "spectra_hollowing"]
+    assert out["checks_used"] == ["spectra_execpath", "spectra_parentchild", "windows.malfind", *memory]
+    assert out["agent1"]["checks_always_run"] == memory and not set(memory) & set(out["agent1"]["checks_selected"])
     assert out["agent1"]["checks_requested"][-1] == "made_up" and not out["agent1"]["selection_fallback"]
     assert out["agent2"]["decision"] == {"raw_label": "SUSPICIOUS", "model_text": "SUSPICIOUS", "lenient": "Malicious", "strict": "Benign"}
     llm = out["agent2"]["llm"]
@@ -62,6 +64,12 @@ def test_full_run(model, evidence):
     assert out["agent2"]["attack_stage"]["derived_from"]
     second = json.loads(model.requests[1]["messages"][1]["content"])
     assert second["evidence"]["checks"][2]["status"] == "not_run"
+
+
+def test_memory_checks_are_not_added_twice(model, evidence):
+    model.agent1 = json.dumps({"recommended_plugins": ["spectra_hollowing"]})
+    agent1 = judge.run_llm_config("full", evidence, settings(model))["agent1"]
+    assert agent1["checks_to_run"] == ["spectra_hollowing", "spectra_codeinjection"]
 
 
 def test_agent1_choosing_nothing_runs_all_six(model, evidence):

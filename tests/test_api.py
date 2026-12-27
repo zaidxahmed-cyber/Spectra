@@ -34,7 +34,7 @@ def test_whole_flow(client, model):
     ran = events(client.post("/api/forensics/run-plugins/stream", json=case))
     done = [e for e in ran if e["type"] == "plugin-complete"]
     # No memory image, so the malfind that Agent 1 asked for is not available.
-    assert [e["plugin"] for e in done] == ["spectra_execpath", "spectra_parentchild"]
+    assert [e["plugin"] for e in done] == ["spectra_execpath", "spectra_parentchild", "spectra_codeinjection", "spectra_hollowing"]
     assert all(e["record"]["source"] == "live_host" for e in done)
     last = events(client.post("/api/forensics/verdict", json=case))[-1]
     assert last["decision"]["raw_label"] == "SUSPICIOUS"
@@ -49,9 +49,9 @@ def test_all_six_checks_on_request(client, model):
     """Agent 1's picks run first. The case says which checks were added."""
     case = {"case_id": events(client.post("/api/forensics/analyze", json={"pid": os.getpid()}))[-1]["case_id"]}
     ran = [e["plugin"] for e in events(client.post("/api/forensics/run-plugins/stream", json={**case, "all": True})) if e["type"] == "plugin-complete"]
-    assert ran[:2] == ["spectra_execpath", "spectra_parentchild"] and len(set(ran)) == len(ran) == 6
+    assert ran[:4] == ["spectra_execpath", "spectra_parentchild", "spectra_codeinjection", "spectra_hollowing"] and len(set(ran)) == len(ran) == 6
     saved = json.loads(Path(events(client.post("/api/forensics/verdict", json=case))[-1]["saved_to"]).read_text(encoding="utf-8"))
-    assert saved["agent1"]["checks_added_by_user"] == ran[2:]
+    assert saved["agent1"]["checks_added_by_user"] == ran[4:]
 
 
 def test_verdict_comes_from_the_model(client, model):

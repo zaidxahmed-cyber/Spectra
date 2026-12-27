@@ -195,7 +195,7 @@ Open **Memory Dumps**, type a name or PID and click **Take Dump**. The file goes
 
 ### Step 4: Run the DFIR agent
 
-Open **DFIR Agent** and select the process. Click **Run Forensic Triage**. SPECTRA dumps the process, reads its memory and runs the checks. Agent 1's picks come first and are marked. Untick **Also run the checks Agent 1 did not pick** to run only those, as in the paper. **Capture RAM** is optional: it takes the whole RAM for Volatility, needs administrator rights and as much free disk space as you have RAM.
+Open **DFIR Agent** and select the process. Click **Run Forensic Triage**. SPECTRA dumps the process, reads its memory and runs the checks. Agent 1's picks come first and are marked. Code injection and hollowing always run. Untick **Run all six checks** to run only those two and Agent 1's picks, as the evaluation does. **Capture RAM** is optional: it takes the whole RAM for Volatility, needs administrator rights and as much free disk space as you have RAM.
 
 ### Step 5: Read the verdict
 

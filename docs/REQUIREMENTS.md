@@ -16,7 +16,7 @@ All tests run on Linux and, through GitHub Actions (`.github/workflows/windows.y
 | FR-1.6 live counts on the dashboard | Done | Dashboard page | Yes |
 | FR-2.1 send metadata and dump details to the agent | Done, with user names and secrets hidden | `server/pipeline/judge.py` | Yes, with a fake model |
 | FR-2.2 structured JSON from the agent | Done | `judge.py`, `prompts.py` | Yes, with a fake model |
-| FR-2.3 run only the recommended plugins, streamed | Done, but the app also runs the other checks after them unless "Also run the checks Agent 1 did not pick" is unticked. The evaluation runner keeps to the recommended ones, as the paper says. All six run if the agent names none that exist | `api_server.py` | Yes, with a fake model |
+| FR-2.3 run only the recommended plugins, streamed | Done, with one change: code injection and hollowing run for every process, also when the agent does not recommend them, because it cannot see injected code in the metadata. The saved case says when they were added. The app runs all six unless the box for it is unticked. The evaluation runner runs the two memory checks and the recommended ones. All six run if the agent names none that exist | `api_server.py` | Yes, with a fake model |
 | FR-2.4 30-second limit, then live fallback | Done. Injection and hollowing read the process dump before they fall back to the live system | `server/pipeline/checks.py` | Yes |
 | FR-2.5 verdict, confidence, risk score, summary, steps | Done | `judge.py`, Verdict page | Yes, with a fake model |
 | FR-2.6 export the report | Done as HTML next to the JSON | `server/case_report.py` | Yes |
@@ -100,7 +100,7 @@ These are laboratory states. They show that the checks work, not how much real m
 - The new prompts were written with half of the first set. On the other half, 11 of 12 ordinary programs were BENIGN and 4 of 4 altered ones were caught, with all six checks.
 - The second set was collected again, but mostly with the same programs. It is not an independent test.
 - Still called SUSPICIOUS: a renamed tool in a Temp folder, an HTA file and a VBS file in Temp, and sometimes PowerShell with a C# class or an encoded command.
-- The one miss came from Agent 1, which did not choose the two memory checks. The model does not always give the same answer, so repeat each run.
+- The one miss came from Agent 1, which did not choose the two memory checks. They have run for every process since then. This table was not measured again. The model does not always give the same answer, so repeat each run.
 - These numbers are for development. They are not results for the paper.
 
 ## RAM capture
@@ -118,6 +118,7 @@ Real malware, and the proposed benign commands in `eval/benign_candidates.csv`.
 | The report says | The code and the paper say |
 |---|---|
 | Claude Haiku 4.5 only | `gpt-4o-mini` by default. Claude or a local model can be chosen in the app |
+| Only recommended plugins run (also in the paper) | The two memory checks always run, plus the ones Agent 1 recommends |
 | Magnet RAM Capture | ProcDump, `MiniDumpWriteDump`, `comsvcs.dll` for a process. WinPmem for full RAM, Magnet only if WinPmem is missing |
 | Points +3, +2, +1 with bands from 0 to 7 | 35, 30 and 35 points with bands at 15, 40 and 70 |
 | MITRE ATT&CK mapping and a local model are future work | Both are built |

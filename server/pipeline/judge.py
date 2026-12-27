@@ -107,12 +107,15 @@ def read_agent1(result: LLMResult, evidence: Dict[str, Any]) -> Dict[str, Any]:
         check_id = checks_module.normalise_check_id(name)
         if check_id in allowed and check_id not in chosen:
             chosen.append(check_id)
+    forced = [name for name in checks_module.MEMORY_CHECKS if chosen and name not in chosen]
     return {
         "report": report, "risk_score": risk_score(report), "error": error, "llm": result.record(),
         "checks_requested": asked, "checks_selected": chosen,
         # When nothing usable was chosen all six run. That is not a choice of the agent.
         "selection_fallback": not chosen,
-        "checks_to_run": chosen or list(checks_module.SPECTRA_CHECKS),
+        # Injected code cannot be seen in the metadata that Agent 1 gets, so the memory checks do not depend on its choice.
+        "checks_always_run": forced,
+        "checks_to_run": chosen + forced if chosen else list(checks_module.SPECTRA_CHECKS),
     }
 
 

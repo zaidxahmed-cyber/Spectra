@@ -31,6 +31,8 @@ VOL_TIMEOUT_S = int(os.getenv("SPECTRA_VOL_TIMEOUT", "30"))
 MAX_FINDINGS_FOR_MODEL = 40
 _SEVERITY_ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "INFO": 3}
 
+MEMORY_CHECKS = ("spectra_codeinjection", "spectra_hollowing")  # run for every process, whatever Agent 1 chooses
+
 SPECTRA_CHECKS: Dict[str, Dict[str, Any]] = {
     "spectra_parentchild": {
         "plugin": "spectra_parentchild.SpectraParentChild", "title": "Parent-child relationship",

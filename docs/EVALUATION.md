@@ -136,7 +136,7 @@ It saves program names, no paths or command lines.
 | `rules_features` | Weighted score. The weights were set by hand, never fitted. Memory features count only if a RAM image or process dump was analysed |
 | `checks_only` | One HIGH finding, or MEDIUM findings from two checks. No model |
 | `agent2_only` | All six checks, then Agent 2 |
-| `full` | Agent 1 picks checks, then Agent 2 |
+| `full` | The two memory checks (code injection and hollowing) always run, Agent 1 picks among the others, then Agent 2 |
 
 `full` does not rerun checks. Agent 1's choice filters the saved results.
 

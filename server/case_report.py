@@ -93,7 +93,8 @@ def render(record: Dict[str, Any]) -> str:
         "<h2>Checks</h2>", _table(["Check", "Read from", "Result", "Findings, first 10"], checks, "No check ran."),
         "<h2>First agent</h2>", _pairs([
             ["First impression", first.get("preliminary_assessment")], ["Risk score", _risk(agent1.get("risk_score"))],
-            ["Summary", first.get("case_summary")], ["Checks it chose", agent1.get("checks_selected") or "none, so all six ran"]]),
+            ["Summary", first.get("case_summary")], ["Checks it chose", agent1.get("checks_selected") or "none, so all six ran"],
+            ["Memory checks added to its choice", agent1.get("checks_always_run") or "none needed"]]),
         "<h2>Recommended next steps</h2>", _list(verdict.get("recommended_next_steps")),
         "<h2>What could not be checked</h2>", _list(verdict.get("data_gaps")),
         "<h2>How this verdict was made</h2>", _pairs([

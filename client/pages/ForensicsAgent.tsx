@@ -213,9 +213,9 @@ export default function ForensicsAgent() {
     }
   };
 
-  const runPlugins = async (caseId: string, agent1: { report: Agent1Result; checks_to_run: string[] }) => {
+  const runPlugins = async (caseId: string, agent1: { report: Agent1Result; checks_selected: string[]; checks_to_run: string[] }) => {
     setIsRunningPlugins(true);
-    setPluginExecLog(checksFor(agent1.checks_to_run, runAll).map(name => ({ name, status: 'pending', chosen: agent1.checks_to_run.includes(name) })));
+    setPluginExecLog(checksFor(agent1.checks_to_run, runAll).map(name => ({ name, status: 'pending', chosen: agent1.checks_selected.includes(name) })));
     const update = (name: string, change: Partial<PluginExecEntry>) =>
       setPluginExecLog(prev => prev.map(e => (e.name === name ? { ...e, ...change } : e)));
     try {
@@ -329,7 +329,7 @@ export default function ForensicsAgent() {
         <div style={{ flexShrink: 0, padding: 12, borderTop: "1px solid rgba(6,182,212,0.1)" }}>
           <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: 11, color: "#cbd5e1", cursor: "pointer" }}>
             <input type="checkbox" checked={runAll} disabled={isAnalyzing || isRunningPlugins} onChange={e => setRunAll(e.target.checked)} />
-            Also run the checks Agent 1 did not pick
+            Run all six checks, not only the memory checks and Agent 1's picks
           </label>
           <Button onClick={runAnalysis} disabled={isAnalyzing || isRunningPlugins} className="w-full bg-[linear-gradient(135deg,#00cfff,#4c8fff)] hover:brightness-110 text-[#02111d] border border-cyan-400/30 shadow-[0_0_15px_rgba(0,207,255,0.2)] font-black uppercase tracking-[0.2em] text-xs h-12">
             {isAnalyzing ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> {step || 'Analyzing...'}</> : isRunningPlugins ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Running Plugins...</> : <>Run Forensic Triage</>}

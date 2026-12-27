@@ -518,8 +518,9 @@ def build_report(runs: List[Dict[str, Any]]) -> str:
 
         chosen = Counter(c for _, v in full for c in v["agent1"]["checks_selected"])
         fallback = sum(v["agent1"]["selection_fallback"] for _, v in full)
+        forced = sum(bool(v["agent1"].get("checks_always_run")) for _, v in full)
         out += ["### Which checks Agent 1 chose\n",
-                f"In {fallback} of {len(full)} runs it chose nothing usable, so all six checks ran.\n",
+                f"In {fallback} of {len(full)} runs it chose nothing usable, so all six checks ran. The two memory checks always run: in {forced} runs at least one was added because it had not chosen it.\n",
                 table(["Check", "Chosen in"], [[c, f"{k} of {len(full)}"] for c, k in chosen.most_common()])]
 
         truth_of = _per_sample(predictions(runs, model, "lenient").get("full", {}), ids)
