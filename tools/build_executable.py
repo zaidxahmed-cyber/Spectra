@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -87,8 +86,8 @@ def main() -> int:
     remove_old_exe()
 
     run_powershell_step(
-        "Building frontend and server bundles",
-        f"Set-Location -LiteralPath '{ROOT}'; $env:VITE_SKIP_NODE_VERSION_CHECK='true'; npm run build",
+        "Building the pages",
+        f"Set-Location -LiteralPath '{ROOT}'; $env:VITE_SKIP_NODE_VERSION_CHECK='true'; npm install; if ($LASTEXITCODE -eq 0) { npm run build }; exit $LASTEXITCODE",
         env=env,
     )
     run_step("Building spectra.exe", [sys.executable, "-m", "PyInstaller", "spectra.spec", "--clean", "--noconfirm"], env=env)

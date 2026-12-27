@@ -58,9 +58,10 @@ const NAV_ITEMS = [
   },
 ];
 
-const ANALYSTS = [
-  { name: "Zaid Ahmed",   initials: "ZA", role: "Lead Analyst",  colorA: "#00c6ff", colorB: "#0072ff" },
-  { name: "Moaaz Nadeem", initials: "MN", role: "Co-Analyst",    colorA: "#0096c7", colorB: "#03045e" },
+// Remove this list, and the names in README.md and report/, for an anonymous copy.
+const DEVELOPERS = [
+  { name: "Zaid Ahmed",   initials: "ZA",  colorA: "#00c6ff", colorB: "#0072ff" },
+  { name: "Moaaz Nadeem", initials: "MN",  colorA: "#0096c7", colorB: "#03045e" },
 ];
 
 export default function Layout({ children }: { children: React.ReactNode }) {
@@ -83,7 +84,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(6,182,212,0.1)" strokeWidth="4" strokeDasharray="1.5 14" className="ring-counter-rotate" />
               </svg>
               <img
-                src="/spectra-logo.png"
+                src="./spectra-logo.png"
                 alt="Spectra"
                 style={{
                   width: "72px",
@@ -117,22 +118,19 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           {/* Analysts */}
           <div className="sidebar-footer">
             <p className="analysts-header">
-              <span className="analysts-online-dot" />
-              Active Analysts
+              Developed by
             </p>
             <div className="analysts-list">
-              {ANALYSTS.map((a) => (
+              {DEVELOPERS.map((a) => (
                 <div key={a.name} className="analyst-card">
                   <div
                     className="analyst-avatar"
                     style={{ background: `linear-gradient(135deg, ${a.colorA}, ${a.colorB})` }}
                   >
                     {a.initials}
-                    <div className="analyst-online-dot-sm" />
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <p className="analyst-name">{a.name}</p>
-                    <p className="analyst-role">{a.role}</p>
                   </div>
                 </div>
               ))}

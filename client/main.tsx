@@ -1,11 +1,14 @@
-import React, { useState, useEffect } from "react";
+import React from "react";
+// Fonts come with the app, so it looks the same in a VM without internet.
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/orbitron/latin-600.css";
+import "@fontsource/orbitron/latin-700.css";
+import "@fontsource/rajdhani/latin-500.css";
+import "@fontsource/rajdhani/latin-700.css";
 import "./global.css";
 
-import { Toaster } from "@/components/ui/toaster";
 import { createRoot } from "react-dom/client";
-import { Toaster as Sonner } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HashRouter, Routes, Route } from "react-router-dom";
 import { ScanProvider } from "./lib/ScanContext";
 import Layout from "./pages/Layout";
@@ -17,47 +20,21 @@ import NotFound from "./pages/NotFound";
 import ForensicsAgent from "./pages/ForensicsAgent";
 import VerdictAgent from "./pages/VerdictAgent";
 
-const queryClient = new QueryClient();
-
-const App = () => {
-  const [mounted, setMounted] = useState(false);
-  
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  if (!mounted) return null;
-
-  return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <Toaster />
-        <Sonner />
-        <ScanProvider>
-          <HashRouter>
-            <Routes>
-              {/* Splash / opening page (no layout) */}
-              <Route path="/splash" element={<Splash />} />
-              <Route path="/" element={<Splash />} />
-
-              {/* Main app pages (with sidebar layout) */}
-              <Route path="/dashboard" element={<Layout><Dashboard /></Layout>} />
-              <Route path="/scan" element={<Layout><Monitoring /></Layout>} />
-              <Route path="/dump" element={<Layout><DumpsCollected /></Layout>} />
-              <Route path="/forensics" element={<Layout><ForensicsAgent /></Layout>} />
-              <Route path="/verdict" element={<Layout><VerdictAgent /></Layout>} />
-
-              {/* Legacy aliases */}
-              <Route path="/dumps" element={<Layout><DumpsCollected /></Layout>} />
-
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </HashRouter>
-        </ScanProvider>
-      </TooltipProvider>
-    </QueryClientProvider>
-  );
-};
+const App = () => (
+  <ScanProvider>
+    <HashRouter>
+      <Routes>
+        <Route path="/" element={<Splash />} />
+        <Route path="/dashboard" element={<Layout><Dashboard /></Layout>} />
+        <Route path="/scan" element={<Layout><Monitoring /></Layout>} />
+        <Route path="/dump" element={<Layout><DumpsCollected /></Layout>} />
+        <Route path="/forensics" element={<Layout><ForensicsAgent /></Layout>} />
+        <Route path="/verdict" element={<Layout><VerdictAgent /></Layout>} />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </HashRouter>
+  </ScanProvider>
+);
 
 const rootElement = document.getElementById("root");
 if (rootElement) {

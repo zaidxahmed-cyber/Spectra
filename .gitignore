@@ -57,3 +57,8 @@ server/demo_hardcoded.py
 
 # Compiled binaries — remove if you want to track the demo EXEs
 # Malwares/*.exe
+
+# Evaluation evidence: unredacted, and can be large
+eval/runs/
+eval/manifest.csv
+eval/alerts_*.json

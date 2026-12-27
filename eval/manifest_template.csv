@@ -1,0 +1,3 @@
+sample_id,label,category,launch_command,working_folder,file_path,sha256,file_type,fileless_mechanism,source,notes
+A01,malicious,,,,,,,,,
+B01,benign,,,,,,,,,
